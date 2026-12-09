@@ -63,33 +63,7 @@
 
 无需为每个新需求在本地重新建仓或手工初始化项目环境。在 **GitHub 建立并托管唯一主工作区仓库**（`https://github.com/jackyliaaa/FDA_Workflow.git`），本地开发直接通过 `git clone` 拉取主仓，所有业务 Agent 共享同一套公共底座并向 GitHub 主仓持续回流沉淀。
 
-### 2.1 环境基线与 GitHub 主仓接入
-
-- **基础工具链**：GitHub 远端主仓 + Git + VS Code + Codex + `uv`（Python 3.12）+ Docker Desktop（按需运行本地 Dify 用于内网开发调试）。
-- **工程与安全约定**：
-  - 统一使用 `uv run python ...` 或 `uv run pytest ...` 执行命令，无需手动激活 `.venv`（在 Windows PowerShell 下亦可规避默认 `ExecutionPolicy` 限制）。
-  - 文件路径统一使用 `pathlib.Path`，保证跨环境兼容，避免硬编码系统专属绝对路径。
-  - 所有 ERP 密钥、大模型 API Key、Dify Token、飞书 Webhook 统一存放在本地 `.env`（由 `.gitignore` 严格忽略），严禁硬编码、打印进日志或推送至 GitHub 远端仓库。
-
-首次从 GitHub 接入主工作区命令（替代本地手工建目录与 `git init`）：
-
-```bash
-git clone https://github.com/jackyliaaa/FDA_Workflow.git
-cd FDA_Workflow
-uv sync
-uv run pytest -q
-```
-
-接新需求时的标准 GitHub 分支协作流：
-
-```bash
-git switch main && git pull
-git switch -c feat/<scene_name>
-# 完成开发并通过 uv run ruff check . 与 uv run pytest -q 门禁后：
-git push -u origin feat/<scene_name>
-```
-
-### 2.2 标准统一工作区目录结构
+### 2.1 标准统一工作区目录结构
 
 ```text
 crossborder-fde-workspace/
