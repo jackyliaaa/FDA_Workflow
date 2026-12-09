@@ -1,0 +1,17 @@
+services:
+  fde-tools-api:
+    image: python:3.12-slim
+    container_name: crossborder-fde-tools-api
+    working_dir: /workspace
+    volumes:
+      - ./:/workspace
+    env_file:
+      - .env
+    ports:
+      - "${TOOLS_API_PORT:-8100}:8100"
+    command: >
+      sh -c "pip install --no-cache-dir uv &&
+             uv run uvicorn shared.api_entry:app --host 0.0.0.0 --port 8100 --reload"
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    restart: unless-stopped

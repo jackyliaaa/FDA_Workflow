@@ -1,0 +1,32 @@
+# Python & uv
+__pycache__/
+*.py[cod]
+*$py.class
+.venv/
+venv/
+ENV/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+*.egg-info/
+dist/
+build/
+
+# Secrets & Environment (真实密钥严禁入库)
+.env
+.env.*
+!.env.example
+
+# Sensitive Operational Data & Temporary Uploads (防真实买家 PII 或原始未脱敏报表误提交)
+*.tmp
+*.bak
+uploads/
+tmp/
+agents/*/evals/raw_*
+!agents/*/evals/.gitkeep
+
+# IDE & OS
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db

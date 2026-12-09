@@ -1,0 +1,142 @@
+# Dify 标准薄壳工作流 DSL 样板（适配 Dify DSL v0.7.0）
+# 遵循“薄壳厚核”规范：保持 3~5 个极简节点（Start -> FastAPI 确定性工具节点 -> LLM 总结节点 -> End）
+# 注意：首次在具体环境中导入或导出真实应用后，可用 dify_console_export_dsl 导出的最新版本更新本样板。
+version: 0.7.0
+kind: app
+app:
+  name: "[样板] 跨境 FDE 标准薄壳工作流"
+  mode: workflow
+  icon: "📦"
+  icon_background: "#FFEAD5"
+  description: "标准四节点薄壳样板：参数输入 -> 本地 FastAPI 确定性计算/清洗 -> LLM 归纳生成 -> 结果输出"
+  use_icon_as_answer_icon: false
+workflow:
+  environment_variables: []
+  conversation_variables: []
+  features:
+    file_upload:
+      enabled: true
+      allowed_file_types:
+        - document
+      allowed_file_extensions:
+        - .csv
+        - .xlsx
+        - .xls
+      allowed_file_upload_methods:
+        - local_file
+      number_limits: 3
+    opening_statement: ""
+    retriever_resource:
+      enabled: false
+    sensitive_word_avoidance:
+      enabled: false
+    speech_to_text:
+      enabled: false
+    suggested_questions: []
+    suggested_questions_after_answer:
+      enabled: false
+    text_to_speech:
+      enabled: false
+      language: ""
+      voice: ""
+  graph:
+    nodes:
+      - id: "start_node"
+        data:
+          type: start
+          title: "开始"
+          desc: "接收站点参数与离线保底报表参数"
+          variables:
+            - variable: marketplace
+              label: "目标站点 (US/DE/JP)"
+              type: select
+              options:
+                - US
+                - DE
+                - JP
+              required: true
+            - variable: payload_text
+              label: "输入内容或备注"
+              type: paragraph
+              required: false
+        position:
+          x: 80
+          y: 240
+      - id: "deterministic_tool_node"
+        data:
+          type: http-request
+          title: "Python 确定性内核调用"
+          desc: "调用本地 FastAPI 服务完成 ERP 拉数、脏表清洗、Decimal 精确计算与合规过滤"
+          method: post
+          url: "http://host.docker.internal:8100/health"
+          authorization:
+            type: no-auth
+          headers: "Content-Type: application/json"
+          params: ""
+          body:
+            type: json
+            data: '{"marketplace": "{{#start_node.marketplace#}}", "notes": "{{#start_node.payload_text#}}"}'
+          timeout:
+            connect: 10
+            read: 60
+            write: 30
+        position:
+          x: 380
+          y: 240
+      - id: "llm_summary_node"
+        data:
+          type: llm
+          title: "LLM 语义归纳与回译"
+          desc: "仅对确定性 JSON 结果做行动建议归纳或小语种回译，禁止篡改数字"
+          model:
+            provider: openai
+            name: gpt-4o-mini
+            mode: chat
+            completion_params:
+              temperature: 0.2
+          prompt_template:
+            - role: system
+              text: "你是严谨的跨境电商运营助手。请严格基于传入的确定性 JSON 数据生成简明业务摘要，严禁心算或修改任何数值。"
+            - role: user
+              text: "站点：{{#start_node.marketplace#}}\n确定性计算结果：\n{{#deterministic_tool_node.body#}}"
+          context:
+            enabled: false
+            variable_selector: []
+          vision:
+            enabled: false
+        position:
+          x: 680
+          y: 240
+      - id: "end_node"
+        data:
+          type: end
+          title: "结束"
+          desc: "输出最终审核建议与确定性明细"
+          outputs:
+            - variable: summary
+              value_selector:
+                - llm_summary_node
+                - text
+            - variable: raw_metrics
+              value_selector:
+                - deterministic_tool_node
+                - body
+        position:
+          x: 980
+          y: 240
+    edges:
+      - id: "start-to-tool"
+        source: "start_node"
+        sourceHandle: "source"
+        target: "deterministic_tool_node"
+        targetHandle: "target"
+      - id: "tool-to-llm"
+        source: "deterministic_tool_node"
+        sourceHandle: "source"
+        target: "llm_summary_node"
+        targetHandle: "target"
+      - id: "llm-to-end"
+        source: "llm_summary_node"
+        sourceHandle: "source"
+        target: "end_node"
+        targetHandle: "target"
