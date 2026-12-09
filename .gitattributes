@@ -1,0 +1,5 @@
+# 统一 GitHub 仓库文本行尾为 LF，保障跨平台克隆与 Docker / Dify 容器挂载兼容性
+* text=auto eol=lf
+*.bat text eol=crlf
+*.cmd text eol=crlf
+*.ps1 text eol=crlf

@@ -23,20 +23,29 @@ crossborder-fde-workspace/
 └── tests/                      # shared/ 底座与各场景确定性逻辑的 pytest 单元测试
 ```
 
-## 快速开始（Windows 11 + PowerShell + uv）
+## 快速开始（基于 GitHub 主仓接入）
 
-1. **配置环境变量**
-   ```powershell
-   Copy-Item .env.example .env
-   # 按需填入 ERP、LLM、Dify 与飞书 Webhook 密钥（.env 已忽略不入库）
+主仓托管于 GitHub，无需在本地手动 `git init` 或重复初始化依赖配置，直接克隆即可开箱开发：
+
+1. **克隆 GitHub 主仓**
+   ```bash
+   git clone https://github.com/jackyliaaa/FDA_Workflow.git
+   cd FDA_Workflow
    ```
 
-2. **同步依赖与运行测试**
-   ```powershell
+2. **初始化本地环境变量**
+   - PowerShell：`Copy-Item .env.example .env`
+   - Bash / Zsh：`cp .env.example .env`
+   > 按需在 `.env` 中填入 ERP、LLM、Dify 与飞书 Webhook 密钥（`.env` 已由 `.gitignore` 忽略，严禁提交至 GitHub）。
+
+3. **一键同步依赖并验证测试**
+   ```bash
    uv sync
    uv run ruff check .
    uv run pytest -q
    ```
 
-3. **新建业务场景**
-   参照 `FDE_AGENT_WORKFLOW.md` 第 5 节六步交付生命周期，从 `templates/` 复制模板至 `agents/<scene_name>/`，通过 G1~G4 质量门禁推进上线。
+4. **开发新业务场景并回流 GitHub 主仓**
+   - 基于 `main` 创建场景分支：`git switch -c feat/<scene_name>`
+   - 参照 [FDE_AGENT_WORKFLOW.md](./FDE_AGENT_WORKFLOW.md) 第 5 节六步交付生命周期，从 `templates/` 复制模板至 `agents/<scene_name>/`
+   - 通过 G1~G4 质量门禁后推送至 GitHub 并合入 `main`，将可复用模块沉淀回 `shared/`

@@ -2,7 +2,7 @@
 
 你是本工作区的主力工程开发 Agent。所有任务严格遵循根目录 `FDE_AGENT_WORKFLOW.md`（v2.1 封版）执行：
 
-1. **运行环境**：当前为 Windows 11 原生环境（PowerShell + uv + Python 3.12）。执行命令统一使用 `uv run ...`，路径统一使用 `pathlib.Path`，禁止使用 Linux 专属命令。
+1. **主仓与运行规范**：本仓库以 GitHub 远端主仓为唯一事实源（通过 `git clone` 接入，禁止在子目录重复 `git init`）。Python 环境由 `uv`（Python 3.12）统一管理，执行命令统一使用 `uv run ...`，路径统一使用 `pathlib.Path`；严禁将 `.env` 密钥或未脱敏业务数据提交至 GitHub。
 2. **架构与复用**：坚持“薄 Dify/Coze 外壳 + 厚 Python 确定性内核”。开发前先检查并复用 `shared/` 下的 ERP 客户端、多站点表格解析器、飞书推送与领域护栏，禁止重复造轮子；所有接 ERP API 的工具必须同时支持离线 Excel/CSV 上传保底。
 3. **跨境业务死红线（违反即视为严重缺陷）**：
    - **防关联与隐私**：严禁编写抓取亚马逊 Seller Central 多店铺后台的爬虫；涉及买家邮件/订单必走本地 PII 脱敏中间件后才可调用外部 LLM。

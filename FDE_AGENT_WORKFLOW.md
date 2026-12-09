@@ -59,27 +59,34 @@
 
 ---
 
-## 2. 可重复标准工作环境（Windows 11 原生）
+## 2. 可重复标准工作环境（GitHub 主仓驱动）
 
-无需为每个新需求重复搭建项目环境。在本地 Windows 11 维护**一个统一主工作区仓库**，所有业务 Agent 共享同一套公共底座。
+无需为每个新需求在本地重新建仓或手工初始化项目环境。在 **GitHub 建立并托管唯一主工作区仓库**（`https://github.com/jackyliaaa/FDA_Workflow.git`），本地开发直接通过 `git clone` 拉取主仓，所有业务 Agent 共享同一套公共底座并向 GitHub 主仓持续回流沉淀。
 
-### 2.1 环境基线与一次性初始化
+### 2.1 环境基线与 GitHub 主仓接入
 
-- **基础工具链**：Windows 11 + PowerShell + VS Code + Codex + Git + `uv`（Python 3.12）+ Docker Desktop（按需运行本地 Dify 用于内网开发调试）。
-- **Windows 原生约定**：
-  - 统一使用 `uv run python ...` 或 `uv run pytest ...` 执行命令，无需手动激活 `.venv`，同时规避 Windows PowerShell 默认 `ExecutionPolicy` 阻止运行 `.ps1` 脚本的问题。
-  - 文件路径统一使用 `pathlib.Path`，禁止硬编码 Linux `/` 路径或依赖 `bash`、`chmod`、`export` 等命令。
-  - 所有 ERP 密钥、大模型 API Key、Dify Token、飞书 Webhook 统一存放在 `.env`（由 `.gitignore` 忽略），严禁硬编码或打印进日志。
+- **基础工具链**：GitHub 远端主仓 + Git + VS Code + Codex + `uv`（Python 3.12）+ Docker Desktop（按需运行本地 Dify 用于内网开发调试）。
+- **工程与安全约定**：
+  - 统一使用 `uv run python ...` 或 `uv run pytest ...` 执行命令，无需手动激活 `.venv`（在 Windows PowerShell 下亦可规避默认 `ExecutionPolicy` 限制）。
+  - 文件路径统一使用 `pathlib.Path`，保证跨环境兼容，避免硬编码系统专属绝对路径。
+  - 所有 ERP 密钥、大模型 API Key、Dify Token、飞书 Webhook 统一存放在本地 `.env`（由 `.gitignore` 严格忽略），严禁硬编码、打印进日志或推送至 GitHub 远端仓库。
 
-首次创建统一工作区命令：
+首次从 GitHub 接入主工作区命令（替代本地手工建目录与 `git init`）：
 
-```powershell
-New-Item -ItemType Directory -Path crossborder-fde-workspace
-Set-Location crossborder-fde-workspace
-git init
-uv init --python 3.12
-uv add fastapi "uvicorn[standard]" pydantic-settings httpx pandas openpyxl chardet Pillow pyyaml openai
-uv add --dev pytest pytest-asyncio ruff mypy
+```bash
+git clone https://github.com/jackyliaaa/FDA_Workflow.git
+cd FDA_Workflow
+uv sync
+uv run pytest -q
+```
+
+接新需求时的标准 GitHub 分支协作流：
+
+```bash
+git switch main && git pull
+git switch -c feat/<scene_name>
+# 完成开发并通过 uv run ruff check . 与 uv run pytest -q 门禁后：
+git push -u origin feat/<scene_name>
 ```
 
 ### 2.2 标准统一工作区目录结构
@@ -232,9 +239,9 @@ crossborder-fde-workspace/
 - **Codex 动作**：
   - [ ] 实现确定性业务计算逻辑、脏表清洗、PII 脱敏/字节校验与 FastAPI 接口（`tools_api.py`），保留离线表格上传保底分支；写操作必须默认 `dry_run: bool = True`。
   - [ ] 独立编写 `pytest` 单元测试（覆盖所有 `AC-ID`、空值、0 除数、断货日剔除、欧站小数逗号、249 Bytes 字节截断、违禁词拦截用例）。
-  - [ ] 在本地 Windows 环境执行质量检查命令并修复至全绿：
+  - [ ] 在本地工作区执行质量检查命令并修复至全绿（通过后提交推送至 GitHub 远端分支）：
 
-```powershell
+```bash
 uv run ruff check .
 uv run ruff format --check .
 uv run mypy shared agents
@@ -314,7 +321,7 @@ uv run pytest -q
 
 你是本工作区的主力工程开发 Agent。所有任务严格遵循根目录 `FDE_AGENT_WORKFLOW.md`（v2.1 封版）执行：
 
-1. **运行环境**：当前为 Windows 11 原生环境（PowerShell + uv + Python 3.12）。执行命令统一使用 `uv run ...`，路径统一使用 `pathlib.Path`，禁止使用 Linux 专属命令。
+1. **主仓与运行规范**：本仓库以 GitHub 远端主仓为唯一事实源（通过 `git clone` 接入，禁止在子目录重复 `git init`）。Python 环境由 `uv`（Python 3.12）统一管理，执行命令统一使用 `uv run ...`，路径统一使用 `pathlib.Path`；严禁将 `.env` 密钥或未脱敏业务数据提交至 GitHub。
 2. **架构与复用**：坚持“薄 Dify/Coze 外壳 + 厚 Python 确定性内核”。开发前先检查并复用 `shared/` 下的 ERP 客户端、多站点表格解析器、飞书推送与领域护栏，禁止重复造轮子；所有接 ERP API 的工具必须同时支持离线 Excel/CSV 上传保底。
 3. **跨境业务死红线（违反即视为严重缺陷）**：
    - **防关联与隐私**：严禁编写抓取亚马逊 Seller Central 多店铺后台的爬虫；涉及买家邮件/订单必走本地 PII 脱敏中间件后才可调用外部 LLM。
