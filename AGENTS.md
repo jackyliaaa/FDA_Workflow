@@ -12,3 +12,21 @@
    - **禁止幻觉**：严禁让 LLM 心算财务与库存公式；业务口径（如广告归因剔除天数、断货日剔除规则）未明确时立即暂停提问，禁止编造规则。
 4. **Dify 协作**：生成或修改 Dify `workflow.yml` 前必须先读取 `templates/dify_base_workflow.yml` 对齐 Schema，禁止无参考盲写 YAML。
 5. **完成定义**：代码变更必须通过 `uv run ruff check .` 与 `uv run pytest -q`；输出报告必须如实区分“真实联调”、“Mock 验证”与“待人工确认项”。
+
+## 6. 跨 Agent（Codex / Antigravity）持久化上下文与自动交接规范
+
+本工作区由 **Codex** 与 **Antigravity** 交替开发，共享上下文统一沉淀于 `.agent/` 目录（`PROJECT.md`、`ARCHITECTURE.md`、`PROGRESS.md`、`TASKS.md`、`DECISIONS.md`、`HANDOFF.md`），所有 Agent 必须严格遵守以下交接协议：
+
+1. **任务开始前（强制先读后写）**：
+   - 先读取 `.agent/HANDOFF.md`、`.agent/PROGRESS.md`、`.agent/TASKS.md`，并按需查阅 `.agent/PROJECT.md`、`.agent/ARCHITECTURE.md`、`.agent/DECISIONS.md`。
+   - 必须运行 `git status` 并核对实际源码与最近提交，严禁盲信过期文档。
+2. **开发中协作边界**：
+   - 保留已有功能、既定技术决策与安全护栏；不擅自重构、回退或覆盖其他 Agent 尚未提交的改动。
+   - 优先复用 `shared/` 公共底座与各场景既有规格文档（`SPEC.md`、`USER_SOP.md`），不重复造轮子。
+3. **任务完成后（自动更新交接）**：
+   - 同步更新受影响的 `.agent/*.md`（至少更新 `HANDOFF.md`，如有功能/状态/架构/决策变化，同步更新 `PROGRESS.md`、`TASKS.md`、`ARCHITECTURE.md`、`DECISIONS.md`）。
+   - `HANDOFF.md` 必须完整记录 6 项内容：**本次任务目标、修改/新增文件清单、核心实现内容、实际测试与验证结果（区分真实联调/Mock/未测项）、未解决问题与风险、下一步行动计划**。
+4. **交接三条红线**：
+   - **零敏感信息**：严禁将 API Key、App Secret、Token、Webhook 密钥、具体群/应用敏感 ID 或未脱敏业务数据写入 `.agent/` 与 `AGENTS.md`（仅允许引用 `.env.example` 中的变量名）。
+   - **禁覆盖未提交改动**：发现工作区有其他 Agent 留下的未提交文件时，须保留并在其基础上增量开发或先提醒用户提交。
+   - **禁虚报完成**：严禁将未实际运行并通过测试的功能标记为“已完成”。
