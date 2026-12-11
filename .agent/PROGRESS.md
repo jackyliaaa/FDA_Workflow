@@ -1,6 +1,6 @@
 # PROGRESS.md — 已完成功能与当前开发状态
 
-> 最后核对时间：2026-12-11
+> 最后核对时间：2026-12-12 04:46
 
 ## 1. 已完成并通过单元测试/Mock 验证的功能
 
@@ -10,20 +10,29 @@
 - [x] `shared/domain_rules/`：站点时区与归因截止日、全 `Decimal` 指标计算、UTF-8 字节长度校验、`to_simplified_chinese()` 简体化。
 - [x] `shared/erp_clients/lingxing_client.py`：Mock/Live 双模式、AccessToken 内存缓存、`_safe_live_list` 多页防截断、全 `Decimal` 出价调整、辅助接口失败降级记录。
 - [x] `shared/feishu_push/`：`FeishuAppBot`（Token 缓存、发送/更新卡片、群列表）、Card JSON 2.0 单站与全站点折叠卡片、Webhook 推送。
-- [x] `shared/api_entry.py`：统一 FastAPI 入口，已同时挂载 PPC 工作台（`/`）与 FBA 断货预警看板（`/fba-stock-alert`）。
+- [x] `shared/api_entry.py`：统一 FastAPI 入口（`/`、`/ppc`、`/ad-neg-keywords` 直达 PPC 搜索词巡检；`/fba-stock-alert`、`/fba-stock-alert/coverage` 服务 FBA 断货预警；`/api/v1/workspace/toolbox-summary` 返回双 Agent 摘要；`/api/v1/workspace/auth-context`），支持白色 / 黑色双背景色切换。
+- [x] `shared/dify_sync/client.py` & 本地 Dify 1.20.0 编排：PPC 与 FBA 已接入本地 Dify（`http://localhost`）工作流并支持 `strip_think_tags`。
+- [x] `shared/enterprise_auth.py`：统一服务端 RBAC / 飞书 SSO Session 鉴权与 `filter_by_allowed_stores` 店铺级隔离。
+- [x] `shared/multimodal/vision.py`：Pillow 13.0.0 图片压缩转 Base64 JPEG 与 VLM 多模态看图分析工具模块。
+- [x] `shared/multi_agent_scheduler.py`：FBA 断货预警跨平台定时调度器（支持 `dry_run` 与状态去重）。
 
 ### 1.2 场景一：亚马逊 PPC 搜索词巡检（`agents/ad_neg_keywords/`）
-- [x] 核心确定性计算内核（`engine.py`、`ngram_analyzer.py`、`erp_context.py`、`product_cards.py`）。
-- [x] 主备大模型语义五分类与规则兜底（`semantic_classifier.py`，客户端连接池复用、降价幅度 `[-50, -1]` 硬约束）。
-- [x] 企业级全功能闭环：SQLite WAL 存储（`db.py`）、策略与大促保护模式（`enterprise_service.py`）、二次安全熔断器（`execution_guard.py`）、飞书 SSO 回调与服务端 Session 鉴权、多店铺 `store_id` 路由隔离、多币种独立 ROI、审批过滤 Bulk 导出与批次追溯、一键撤销回滚（含 `old_bid` 恢复）。
-- [x] 全中文企业级 Web 工作台（`agents/ad_neg_keywords/web/index.html`）与近期全面代码审核 P0(3)/P1(6)/P2(4) 全部修复。
-- [x] 飞书 WebSocket 长连接回调服务（`feishu_callback_server.py`，含回调熔断与权限校验）及跨平台每日定时调度器（`scheduler.py`）。
+- [x] 核心确定性计算内核（`engine.py`、`ngram_analyzer.py`、`erp_context.py`、`product_cards.py`）：支持真实亚马逊 `Advertised ASIN/SKU` 列名、`Match Type = "-"`（自动/定投）与德/日/中本地化匹配类型归一化、`Start Date/End Date` Summary 汇总表防误杀告警、德语变音字母（`äöüß`）与 `3.5mm` 词边界匹配、欧站整数逗号与 `€19,99` 售价解析、`JPY` 0 位精度与最低竞价 `2 JPY`、大小写规范化聚合与多 ASIN/多广告组按花费主选、同活动多广告组防漏否（`auto` 升级活动级/`ad_group` 全出血组覆盖）、动态 CPA 双因子止损、纯 `Decimal` RPC 阻尼调价（`[-30%, -5%]`）、跨活动 Exact 查重与可选原组 `Negative Exact` 隔离、严格 10 位 ASIN 商品定投否定（`Negative Product Targeting` / `Campaign Negative Product Targeting`）、严格连续 1/2/3-gram（跨商品品牌词作用域隔离、白名单活动过滤、高 ACOS 出单词根防误否）及 `amazon_bulk_v2`（剔除人工降价复核实体）/ `audit_draft` 双格式 CSV 导出（含公式注入转义）。
+- [x] 主备大模型语义五分类与零误杀硬护栏（`semantic_classifier.py`）：`strip_think_tags` 剥离推理块、4 元组批次键与 `partial_fallback`、后置确定性护栏强拦截自有品牌词/出单词/归因保护词误否与 ASIN 词组否定、无属性卡新品保留 `asin`/`sku`。
+- [x] 企业级全功能闭环：SQLite WAL + `contextlib.closing` 零句柄泄漏（`db.py`）、实盘/草稿双态回滚状态机（实盘 `dry_run=True` 仅预览不锁死、失败可重试、多活动 N-gram 逐活动回滚、同步恢复快照与清理驳回白名单）、每次巡检持久化快照 + 服务端快照强校验二次熔断器、`/actions/apply` 审计落库与熔断、全读/删接口按 `allowed_stores` 严格多店铺隔离、降价按幅度核算与 N-gram 覆盖去重真实 ROI、`/inspect/dify` 生产鉴权/`precomputed_json`/Top 50 裁剪与 `workflow.yml` 对齐 Dify 1.20.0 DeepSeek 插件。
+- [x] 全中文企业级 Web 工作台（`agents/ad_neg_keywords/web/index.html`）：支持店铺选择与 `mock` 源、默认 `operator` 受熔断保护、`POST /feishu/push-card` 无重跑推卡、修复 `#tabs .tab` 作用域与飞书免登 `redirect_uri`、日志表支持实盘预览/实盘撤销双按钮、AI 广告助手抽屉（`<think>` 剥离 + `[OFF_TOPIC]` 拒答）、多维复盘中心与 5 页签设置中心。
+- [x] 飞书 WebSocket 长连接回调服务（`feishu_callback_server.py`，动态 `dry_run` 徽标与实时执行）及跨平台每日定时调度器（`scheduler.py`）。
 
-### 1.3 场景二：FBA 断货预警 Agent 首版（`agents/fba_stock_alert/`，Codex 搭建）
-- [x] 双表接入解析与数据质量校验（`reports.py`）。
-- [x] 有效日均销量（剔除断货日与大促日，7 天 60% + 30 天 40%）与可售/含在途覆盖天数分级（`analysis.py`）。
-- [x] 独立看板 `/fba-stock-alert`、Mock 演示、CSV 模板下载、飞书卡片预览与 CLI 批处理（`tools_api.py`、`service.py`、`cli.py`）。
-- [x] 8 个完整场景脱敏测试报表（CSV/XLSX，`agents/fba_stock_alert/evals/samples/`）及 Mock ERP 三接口（`inventory-snapshot`、`daily-sales`、`daily-inventory-history`）已实测通过。
+### 1.3 场景二：FBA 断货预警与智能补货中心（`agents/fba_stock_alert/`）
+- [x] 双表接入解析与数据质量校验（`reports.py`）与双表覆盖看板（`/fba-stock-alert/coverage`）。
+- [x] 5 表工作簿逐日库存推演（`workbook.py`、`projection.py`）：支持盘中首日比例消耗、30 天逐日库存 SVG 曲线、`Decimal`/`Fraction` 精度计算、销量突增提前预警与整箱/MOQ 采购建议。
+- [x] 合规 ERP 实时同步（`erp_sync.py`）：对接 `inventory-snapshot`、`daily-sales`、`daily-inventory-history` 及商品/补货辅助增强，已实测联调本地 `8000` Mock ERP。
+- [x] 严格证据约束的 AI 库存诊断助手（`qa_assistant.py`）：越权/偏题拒答、单 SKU 证据锁定、主备 LLM + 规则兜底。
+- [x] 飞书 Card JSON 2.0 卡片构造与群机器人/应用机器人双通道推送（`feishu_cards.py`，默认 `dry_run=True`）。
+- [x] 企业级三视图工作台（`/fba-stock-alert`，`forecast.html`）、补货认领与撤销留痕、PO CSV 导出、RBAC 权限接线（`sync-erp`/`settings`/`#rbac-pill`）、`/schedule/run-now` 试跑及单测（`tests/test_fba_enterprise.py`、`tests/test_enterprise_parity.py`）。
+
+### 1.4 已下线移除模块
+- 已按需求移除「工具箱总览」（`shared/web/toolbox.html`）及「买家售后助手」（`agents/buyer_support/`）、「Listing 优化」（`agents/listing_optimizer/`）、「单 SKU 毛利核算」（`agents/sku_profit_audit/`）三个 Agent 及其路由与测试，工作台聚焦 PPC 搜索词巡检与 FBA 断货预警。
 
 ## 2. 已真实联调验证（非 Mock）
 
@@ -35,8 +44,7 @@
 ## 3. 当前待确认与未完成状态
 
 - **Git 状态**：已按 `shared`、`ad_neg_keywords`、`fba_stock_alert`、`AGENTS.md + .agent` 拆分为 4 个干净提交，变基同步远端 `origin/main` 后推送至 GitHub（`.env`、`logs/`、`outputs/` 等敏感与运行产物均未入库）。
-- **质量门禁状态（2026-12-11 实测）**：
-  - `uv run ruff check .` → `All checks passed!`
-  - `uv run ruff format --check .` → 66 files already formatted，1 个未动业务文件待格式化（`shared/excel_parsers/search_term_parser.py`，本轮严格未触碰）
-  - `uv run mypy shared agents` → `Success: no issues found in 41 source files`
-  - `uv run pytest -q` → **52 passed**（含 PPC 24 + 企业级 10 + FBA 5 + 底座 11 + 骨架 2）
+- **质量门禁状态（2026-12-12 04:46 最新实测）**：
+  - `.\.venv\Scripts\ruff.exe check .` → `All checks passed!`（0 error）
+  - `.\.venv\Scripts\mypy.exe shared agents` → `Success: no issues found in 53 source files`（0 issue）
+  - `.\.venv\Scripts\pytest.exe -q` → **109 passed**（100% passed，聚焦双 Agent 核心全量用例）

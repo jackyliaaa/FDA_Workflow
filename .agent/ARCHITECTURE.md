@@ -16,24 +16,34 @@
 
 ```text
 [薄壳交互入口]
-  ├── 企业中文工作台 (http://localhost:8100/  &  /fba-stock-alert)
+  ├── 飞书工作台唯一入口「跨境AI工具箱」→ http://<host>:8100/ (shared/web/toolbox.html，聚合 5 大 Agent 选项 + 黑白双背景色主题)
+  ├── 子工作台页面: /ppc · /fba-stock-alert · /buyer-support · /listing-optimizer · /sku-profit-audit
   ├── 飞书自建应用 (Card JSON 2.0 交互卡片 + WebSocket 长连接 + 飞书 SSO)
-  └── 私有化 Dify Workflow (http://localhost, x-www-form-urlencoded)
+  └── 私有化 Dify 1.20.0 (http://localhost，全部 5 大 Agent 已编排发布，8100 后端通过 /v1/workflows/run 与 /v1/datasets/{id}/retrieve 双向协同)
            │
            ▼
-[统一 FastAPI 入口: shared/api_entry.py (端口 8100)]
+[统一 FastAPI 入口: shared/api_entry.py (端口 8100, 含 /api/v1/workspace/auth-context)]
   ├── PPC 路由: /api/v1/ad-neg-keywords/*  (agents/ad_neg_keywords/tools_api.py)
-  └── FBA 路由: /api/v1/fba-stock-alert/*  (agents/fba_stock_alert/tools_api.py)
+  ├── FBA 路由: /api/v1/fba-stock-alert/*  (agents/fba_stock_alert/tools_api.py & forecast_api.py)
+  ├── 售后路由: /api/v1/buyer-support/*    (agents/buyer_support/tools_api.py)
+  ├── Listing:  /api/v1/listing-optimizer/* (agents/listing_optimizer/tools_api.py)
+  └── 毛利核算: /api/v1/sku-profit-audit/*  (agents/sku_profit_audit/tools_api.py)
            │
            ├──▶ [场景确定性内核]
            │      ├── agents/ad_neg_keywords/ (engine, ngram, erp_context, semantic_classifier, execution_guard, decision_store, db, enterprise_service, scheduler)
-           │      └── agents/fba_stock_alert/ (reports, analysis, service, cli)
+           │      ├── agents/fba_stock_alert/ (reports, analysis, workbook, projection, erp_sync, qa_assistant, forecast_store)
+           │      ├── agents/buyer_support/ (policy_engine, kb_rag, drafter, erp_tickets, store, feishu_cards)
+           │      ├── agents/listing_optimizer/ (compliance_engine, generator, erp_products, store, feishu_cards)
+           │      └── agents/sku_profit_audit/ (profit_engine, advisor, erp_finance, store, feishu_cards)
            │
            └──▶ [公共复用底座: shared/]
                   ├── config.py (WorkspaceSettings)
+                  ├── enterprise_auth.py (统一 RBAC & allowed_stores 隔离)
+                  ├── multi_agent_scheduler.py (FBA & 毛利审计跨平台定时调度)
+                  ├── multimodal/vision.py (Pillow 图片压缩 & VLM 多模态看图)
                   ├── erp_clients/lingxing_client.py (Mock/Live ERP + Token缓存 + 分页)
                   ├── excel_parsers/search_term_parser.py (多编码/欧站逗号/脏数据拒收)
-                  ├── domain_rules/ (marketplace, metrics, guards)
+                  ├── domain_rules/ (marketplace, metrics, guards, pii)
                   ├── feishu_push/ (app_bot, cards, webhook)
                   └── dify_sync/ (client, mcp_server)
 ```
