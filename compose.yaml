@@ -11,7 +11,48 @@ services:
       - "${TOOLS_API_PORT:-8100}:8100"
     command: >
       sh -c "pip install --no-cache-dir uv &&
-             uv run uvicorn shared.api_entry:app --host 0.0.0.0 --port 8100 --reload"
+             uv run uvicorn shared.api_entry:app --host 0.0.0.0 --port 8100"
     extra_hosts:
       - "host.docker.internal:host-gateway"
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8100/health', timeout=3)"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+    restart: unless-stopped
+
+  fde-ppc-scheduler:
+    image: python:3.12-slim
+    container_name: crossborder-fde-ppc-scheduler
+    working_dir: /workspace
+    volumes:
+      - ./:/workspace
+    env_file:
+      - .env
+    command: >
+      sh -c "pip install --no-cache-dir uv &&
+             uv run python agents/ad_neg_keywords/scheduler.py"
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    depends_on:
+      fde-tools-api:
+        condition: service_healthy
+    restart: unless-stopped
+
+  fde-feishu-callback:
+    image: python:3.12-slim
+    container_name: crossborder-fde-feishu-callback
+    working_dir: /workspace
+    volumes:
+      - ./:/workspace
+    env_file:
+      - .env
+    command: >
+      sh -c "pip install --no-cache-dir uv &&
+             uv run python agents/ad_neg_keywords/feishu_callback_server.py"
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    depends_on:
+      fde-tools-api:
+        condition: service_healthy
     restart: unless-stopped

@@ -24,6 +24,8 @@ uploads/
 tmp/
 agents/*/evals/raw_*
 !agents/*/evals/.gitkeep
+agents/*/outputs/
+logs/
 
 # IDE & OS
 .vscode/
