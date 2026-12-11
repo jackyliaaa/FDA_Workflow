@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>FBA 断货预警 · 跨境 AI 工具箱</title>
+  <title>跨境 AI 工具箱 · FBA 断货预警</title>
   <style>
     :root {
       --bg:#f5f7fa; --surface:#fff; --border:#e5e7eb; --border-strong:#d0d5dd;
@@ -106,20 +106,27 @@
       .card { padding:14px; }
     }
   </style>
+  <style>
+    [data-theme="dark"] { --bg:#0b0f19; --surface:#131a2a; --border:#232f46; --border-strong:#33415c; --text:#f1f5f9; --secondary:#94a3b8; --text-secondary:#94a3b8; --text-muted:#64748b; --primary:#4c8dff; --primary-soft:rgba(76,141,255,.16); --danger:#f87171; --danger-soft:rgba(239,68,68,.16); --warning:#fbbf24; --warning-soft:rgba(245,158,11,.16); --success:#34d399; --success-soft:rgba(16,185,129,.16); }
+    [data-theme="dark"] .sidebar, [data-theme="dark"] .card, [data-theme="dark"] .kpi-card, [data-theme="dark"] .btn { background:var(--surface) !important; color:var(--text) !important; border-color:var(--border) !important; }
+    [data-theme="dark"] .status-box, [data-theme="dark"] th, [data-theme="dark"] .table-wrap, [data-theme="dark"] input, [data-theme="dark"] select, [data-theme="dark"] .tab, [data-theme="dark"] .upload-field, [data-theme="dark"] .empty-state, [data-theme="dark"] #card-preview, [data-theme="dark"] pre { background:#0f1624 !important; color:var(--text) !important; border-color:var(--border) !important; }
+    [data-theme="dark"] tr:hover td, [data-theme="dark"] tbody tr:hover { background:#1a2438 !important; }
+    [data-theme="dark"] a.nav-item:hover, [data-theme="dark"] .nav-item:hover, [data-theme="dark"] .btn:hover:not(:disabled), [data-theme="dark"] .tab:hover { background:#1e293b !important; color:var(--text) !important; }
+    [data-theme="dark"] .btn-primary, [data-theme="dark"] .tab.active { background:var(--primary) !important; color:#fff !important; border-color:var(--primary) !important; }
+    [data-theme="dark"] .nav-badge { background:#1e293b !important; color:var(--text-secondary) !important; }
+    [data-theme="dark"] .guard-pill { background:var(--success-soft) !important; color:var(--success) !important; border-color:rgba(16,185,129,.35) !important; }
+  </style>
 </head>
 <body>
   <aside class="sidebar">
     <div>
-      <div class="brand">
+      <a class="brand" href="/" style="display:block;text-decoration:none;color:inherit;" title="返回 PPC 搜索词巡检">
         <div class="brand-title">🧭 跨境 AI 工具箱</div>
         <div class="brand-sub">企业级运营智能工作台</div>
-      </div>
+      </a>
       <nav aria-label="工作台功能">
-        <a class="nav-item" href="/"><span>🔍 PPC 搜索词巡检</span><span class="nav-badge live">已上线</span></a>
-        <div class="nav-group-label">更多智能助手</div>
-        <div class="nav-item planned" aria-disabled="true"><span>📝 Listing 合规优化</span><span class="nav-badge">规划中</span></div>
+        <a class="nav-item" href="/ppc"><span>🔍 PPC 搜索词巡检</span><span class="nav-badge live">已上线</span></a>
         <a class="nav-item" href="/fba-stock-alert" aria-current="page"><span>📦 FBA 断货预警</span><span class="nav-badge live">已上线</span></a>
-        <div class="nav-item planned" aria-disabled="true"><span>💬 买家售后助手</span><span class="nav-badge">规划中</span></div>
       </nav>
     </div>
     <div class="status-box" role="status"><div class="status-row"><span id="health-dot" class="dot"></span><span id="health-text">正在检测内核服务…</span></div></div>
@@ -127,11 +134,12 @@
   <main class="main">
     <header class="page-header">
       <div>
-        <h1>亚马逊 FBA 断货预警工作台</h1>
+        <h1>FBA 断货预警</h1>
         <p class="page-desc secondary">按当前可售覆盖天数判级，单列含在途库存的覆盖天数。</p>
       </div>
       <div class="actions">
-        <a class="btn btn-sm mobile-nav" href="/">返回 PPC 巡检</a>
+        <button type="button" class="btn btn-sm" id="theme-toggle-btn" onclick="toggleToolboxTheme()">🌙 切换黑底</button>
+        <a class="btn btn-sm" href="/fba-stock-alert">返回库存风险看板</a>
         <span class="guard-pill">飞书卡片仅预览</span>
       </div>
     </header>
@@ -372,6 +380,19 @@
       link.click();
       setTimeout(() => URL.revokeObjectURL(url), 1000);
     });
+    function toggleToolboxTheme() {
+      const next = document.documentElement.getAttribute("data-theme") === "dark" ? "light" : "dark";
+      document.documentElement.setAttribute("data-theme", next);
+      try { localStorage.setItem("fde_toolbox_theme", next); } catch {}
+      const b = document.getElementById("theme-toggle-btn");
+      if (b) b.textContent = next === "dark" ? "☀️ 切回白底" : "🌙 切换黑底";
+    }
+    (() => {
+      const t = localStorage.getItem("fde_toolbox_theme") === "dark" ? "dark" : "light";
+      document.documentElement.setAttribute("data-theme", t);
+      const b = document.getElementById("theme-toggle-btn");
+      if (b) b.textContent = t === "dark" ? "☀️ 切回白底" : "🌙 切换黑底";
+    })();
     checkHealth();
   </script>
 </body>

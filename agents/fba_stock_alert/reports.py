@@ -61,7 +61,7 @@ def _fields(headers: list[str], aliases: dict[str, tuple[str, ...]]) -> list[str
     return [lookup.get(normalize("NFKC", header).strip().lower(), "") for header in headers]
 
 
-def _quantity(value: str, field: str, eu_numbers: bool) -> int:
+def parse_quantity(value: str, field: str, eu_numbers: bool) -> int:
     value = value.replace("\u00a0", "").replace(" ", "")
     pattern = (
         r"(?:[0-9]{1,3}(?:\.[0-9]{3})+(?:,[0-9]+)?|[0-9]+(?:[,.][0-9]+)?)"
@@ -166,8 +166,8 @@ def parse_inventory(
             raise ValueError(f"第 {line} 行：库存快照有重复 MSKU，请先按店铺和 MSKU 汇总")
         try:
             result[msku] = Inventory(
-                _quantity(row["fulfillable"], "FBA 可售库存", eu_numbers),
-                _quantity(row["inbound"], "FBA 在途库存", eu_numbers),
+                parse_quantity(row["fulfillable"], "FBA 可售库存", eu_numbers),
+                parse_quantity(row["inbound"], "FBA 在途库存", eu_numbers),
                 row.get("asin", ""),
             )
         except ValueError as exc:
@@ -189,8 +189,8 @@ def parse_sales(
             if day in days:
                 raise ValueError("同一 MSKU 同一天出现多条记录，请先汇总")
             days[day] = DailySales(
-                _quantity(row["units_sold"], "销量", eu_numbers),
-                _quantity(row["ending_fulfillable"], "期末可售库存", eu_numbers),
+                parse_quantity(row["units_sold"], "销量", eu_numbers),
+                parse_quantity(row["ending_fulfillable"], "期末可售库存", eu_numbers),
                 _promotion(row["promotion"]),
             )
         except ValueError as exc:
