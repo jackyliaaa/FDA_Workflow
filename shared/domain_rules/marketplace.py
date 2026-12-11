@@ -2,6 +2,7 @@
 
 from dataclasses import dataclass
 from datetime import UTC, date, datetime, timedelta
+from decimal import ROUND_HALF_UP, Decimal
 from zoneinfo import ZoneInfo
 
 
@@ -15,6 +16,7 @@ class MarketplaceConfig:
     decimal_places: int
     eu_number_format: bool
     requires_zh_translation: bool
+    min_bid: Decimal = Decimal("0.02")
 
 
 MARKETPLACE_CONFIGS: dict[str, MarketplaceConfig] = {
@@ -25,6 +27,7 @@ MARKETPLACE_CONFIGS: dict[str, MarketplaceConfig] = {
         decimal_places=2,
         eu_number_format=False,
         requires_zh_translation=False,
+        min_bid=Decimal("0.02"),
     ),
     "DE": MarketplaceConfig(
         site="DE",
@@ -33,6 +36,7 @@ MARKETPLACE_CONFIGS: dict[str, MarketplaceConfig] = {
         decimal_places=2,
         eu_number_format=True,
         requires_zh_translation=True,
+        min_bid=Decimal("0.02"),
     ),
     "JP": MarketplaceConfig(
         site="JP",
@@ -41,8 +45,37 @@ MARKETPLACE_CONFIGS: dict[str, MarketplaceConfig] = {
         decimal_places=0,
         eu_number_format=False,
         requires_zh_translation=True,
+        min_bid=Decimal("2"),
     ),
 }
+
+
+def quantizer_for_places(decimal_places: int) -> Decimal:
+    """返回指定小数位数的 Decimal 量化单位（0 -> 1，2 -> 0.01）。"""
+    return Decimal("1") if decimal_places <= 0 else Decimal("1").scaleb(-decimal_places)
+
+
+def currency_quantizer(currency: str) -> Decimal:
+    """按币种返回标准精度量化单位（JPY 为 0 位整数，其余为 2 位小数）。"""
+    return Decimal("1") if currency.strip().upper() == "JPY" else Decimal("0.01")
+
+
+def quantize_site_amount(amount: Decimal, site: str) -> Decimal:
+    """按站点精度（ROUND_HALF_UP）量化金额。"""
+    cfg = get_marketplace_config(site)
+    return amount.quantize(quantizer_for_places(cfg.decimal_places), rounding=ROUND_HALF_UP)
+
+
+def quantize_currency_amount(amount: Decimal, currency: str) -> Decimal:
+    """按币种精度（ROUND_HALF_UP）量化金额。"""
+    return amount.quantize(currency_quantizer(currency), rounding=ROUND_HALF_UP)
+
+
+def clamp_site_bid(bid: Decimal, site: str) -> Decimal:
+    """按站点精度量化竞价并守住站点最低竞价下限（US/DE >= 0.02，JP >= 2）。"""
+    cfg = get_marketplace_config(site)
+    quantized = bid.quantize(quantizer_for_places(cfg.decimal_places), rounding=ROUND_HALF_UP)
+    return max(quantized, cfg.min_bid)
 
 
 def get_marketplace_config(site: str) -> MarketplaceConfig:

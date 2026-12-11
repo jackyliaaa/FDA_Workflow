@@ -36,7 +36,9 @@ class WorkspaceSettings(BaseSettings):
     dify_base_url: str = "http://localhost/v1"
     dify_console_url: str = "http://localhost"
     dify_app_api_key: str = ""
+    dify_fba_app_api_key: str = ""
     dify_dataset_api_key: str = ""
+    dify_ppc_dataset_id: str = ""
 
     # 4. 合规 ERP 接口配置
     erp_provider: str = "mock"

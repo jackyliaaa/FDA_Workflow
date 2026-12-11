@@ -139,7 +139,9 @@ def test_utf8_byte_guard_and_asin_detection() -> None:
     ok_jp, n_jp = validate_search_term_bytes("あ" * 84)
     assert ok_jp is False and n_jp == 252
 
-    assert is_asin_term("b08compet01") is True
+    assert is_asin_term("b09x8899aa") is True
+    assert is_asin_term("012345678X") is True
+    assert is_asin_term("b08compet01") is False  # 11 位伪 ASIN 必须被严格 10 位规则拒绝
     assert is_asin_term("bluetooth earbuds") is False
 
 

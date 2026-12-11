@@ -12,6 +12,8 @@ from typing import Any
 
 import httpx
 
+from shared.domain_rules.guards import is_asin_term
+from shared.domain_rules.marketplace import clamp_site_bid, currency_quantizer
 from shared.erp_clients.base import BaseErpAdsClient, ErpClientError
 from shared.excel_parsers.search_term_parser import (
     ParsedSearchTermReport,
@@ -214,15 +216,67 @@ class LingxingAdsClient(BaseErpAdsClient):
                 **base_meta,
             }
         try:
-            header_name, token = self._fetch_access_token()
-            responses = []
+            responses: list[dict[str, Any]] = []
             for act in actions:
+                dec_txt = str(act.get("decision") or act.get("action_category") or "negative")
+                cat = (
+                    "bid_down"
+                    if ("降价" in dec_txt or dec_txt == "bid_down")
+                    else ("harvest" if ("提词" in dec_txt or dec_txt == "harvest") else "negative")
+                )
+                if cat == "bid_down":
+                    tgt_id = str(act.get("target_id") or "").strip()
+                    raw_nb = act.get("new_bid")
+                    if tgt_id and raw_nb is not None and str(raw_nb).strip():
+                        responses.append(
+                            self.adjust_target_bid(
+                                target_id=tgt_id,
+                                new_bid=Decimal(str(raw_nb)),
+                                reason=str(act.get("reason") or "FDE Agent 审核降价"),
+                                site=str(act.get("site") or "US"),
+                                currency=str(act.get("currency") or ""),
+                                dry_run=False,
+                            )
+                        )
+                    else:
+                        responses.append(
+                            {
+                                "executed": False,
+                                "skipped": True,
+                                "action_category": "bid_down",
+                                "message": "缺少 target_id 或 new_bid，已跳过直写（严禁误作否词）",
+                            }
+                        )
+                    continue
+                if cat == "harvest":
+                    responses.append(
+                        {
+                            "executed": False,
+                            "skipped": True,
+                            "action_category": "harvest",
+                            "message": "拓词请通过 Bulk 草稿或建组接口落地，已阻断否词接口误写",
+                        }
+                    )
+                    continue
+
+                header_name, token = self._fetch_access_token()
+                kw_text = str(act.get("keyword_text") or act.get("term") or "").strip()
+                explicit_mt = str(act.get("match_type") or "").strip()
+                if is_asin_term(kw_text):
+                    resolved_mt = "NEGATIVE_PRODUCT_TARGETING"
+                elif explicit_mt:
+                    resolved_mt = explicit_mt
+                elif "词组" in dec_txt or "PHRASE" in dec_txt.upper():
+                    resolved_mt = "NEGATIVE_PHRASE"
+                else:
+                    resolved_mt = "NEGATIVE_EXACT"
                 r = httpx.post(
                     f"{self.base_url}/api/erp/v1/ads/negative-keywords",
                     json={
                         "campaign_id": act.get("campaign_id") or act.get("campaign", ""),
-                        "keyword_text": act.get("keyword_text") or act.get("term", ""),
-                        "match_type": act.get("match_type", "NEGATIVE_EXACT"),
+                        "ad_group_id": act.get("ad_group_id") or None,
+                        "keyword_text": kw_text,
+                        "match_type": resolved_mt,
                         "reason": act.get("reason", "FDE Agent 审核确认"),
                         "dry_run": False,
                     },
@@ -231,12 +285,19 @@ class LingxingAdsClient(BaseErpAdsClient):
                 )
                 r.raise_for_status()
                 responses.append(r.json())
+            executed_count = sum(1 for item in responses if not item.get("skipped"))
             return {
-                "executed": True,
+                "executed": executed_count > 0,
                 "dry_run": False,
                 "mode": "live",
                 "idempotency_key": idem,
                 "action_count": len(actions),
+                "message": (
+                    f"已向 Live ERP 提交 {executed_count}/{len(actions)} 条可执行广告动作。"
+                    if executed_count > 0
+                    else "当前批次无支持直写的广告动作（降价缺参数/拓词已跳过，未误作否词）。"
+                ),
+                "actions_preview": actions,
                 "erp_response": {"items": responses},
             }
         except Exception as exc:
@@ -336,12 +397,18 @@ class LingxingAdsClient(BaseErpAdsClient):
         target_id: str,
         new_bid: Decimal | str,
         reason: str = "高ACOS降价观察",
+        site: str = "US",
+        currency: str = "",
         dry_run: bool = True,
     ) -> dict[str, Any]:
-        """提交投放词出价调整（默认 dry_run=True，全链路 Decimal 精度）。"""
-        bid_dec = (new_bid if isinstance(new_bid, Decimal) else Decimal(str(new_bid))).quantize(
-            Decimal("0.01")
-        )
+        """提交投放词出价调整（默认 dry_run=True，全链路按站点/币种 Decimal 精度量化）。"""
+        raw_bid = new_bid if isinstance(new_bid, Decimal) else Decimal(str(new_bid))
+        if currency.strip():
+            q = currency_quantizer(currency)
+            min_bid = Decimal("2") if currency.strip().upper() == "JPY" else Decimal("0.02")
+            bid_dec = max(raw_bid.quantize(q), min_bid)
+        else:
+            bid_dec = clamp_site_bid(raw_bid, site)
         return self._live_post(
             f"/api/erp/v1/ads/targets/{target_id}/bid",
             {"new_bid": str(bid_dec), "reason": reason, "dry_run": dry_run},
@@ -357,6 +424,7 @@ class LingxingAdsClient(BaseErpAdsClient):
         keyword_text: str,
         match_type: str = "NEGATIVE_EXACT",
         reason: str = "运营撤销否词",
+        ad_group_id: str | None = None,
         dry_run: bool = True,
     ) -> dict[str, Any]:
         """撤销已提交的否定关键词（默认 dry_run=True）。"""
@@ -364,6 +432,7 @@ class LingxingAdsClient(BaseErpAdsClient):
             "/api/erp/v1/ads/negative-keywords/remove",
             {
                 "campaign_id": campaign_id,
+                "ad_group_id": ad_group_id or None,
                 "keyword_text": keyword_text,
                 "match_type": match_type,
                 "reason": reason,

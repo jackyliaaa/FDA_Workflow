@@ -51,7 +51,7 @@ class MissingRequiredColumnsError(SearchTermParseError):
 
 @dataclass(frozen=True, slots=True)
 class SearchTermRawRow:
-    """标准化后的单行搜索词明细（精确到自然日）。"""
+    """标准化后的单行搜索词明细（精确到自然日或汇总周期结束日）。"""
 
     report_date: date
     site: str
@@ -70,6 +70,8 @@ class SearchTermRawRow:
     sku: str = ""
     asin: str = ""
     store_id: str = "default"
+    report_start_date: date | None = None
+    report_end_date: date | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -84,10 +86,15 @@ class ParsedSearchTermReport:
     max_date: date
     rows: list[SearchTermRawRow]
     store_id: str = "default"
+    is_summary_report: bool = False
+    report_start_date: date | None = None
+    report_end_date: date | None = None
 
 
 _CANONICAL_ALIASES: dict[str, tuple[str, ...]] = {
     "date": ("date", "datum", "日付", "日期"),
+    "start_date": ("start date", "startdatum", "開始日", "开始日期", "起始日期"),
+    "end_date": ("end date", "enddatum", "終了日", "结束日期", "截止日期"),
     "store_id": ("store id", "store_id", "profile id", "profile_id", "店铺id", "店铺"),
     "portfolio_name": ("portfolio name", "portfolio-name", "ポートフォリオ名", "广告组合名称"),
     "currency": ("currency", "währung", "通貨", "币种"),
@@ -111,8 +118,8 @@ _CANONICAL_ALIASES: dict[str, tuple[str, ...]] = {
         "7日間の総注文数(#)",
         "7天总订单数",
     ),
-    "sku": ("sku",),
-    "asin": ("asin",),
+    "sku": ("sku", "advertised sku", "beworbene sku", "広告掲載sku", "推广sku"),
+    "asin": ("asin", "advertised asin", "beworbene asin", "広告掲載asin", "推广asin"),
 }
 HEADER_ALIASES: dict[str, str] = {
     alias: canon for canon, aliases in _CANONICAL_ALIASES.items() for alias in aliases
@@ -127,6 +134,78 @@ REQUIRED_CORE_FIELDS: tuple[str, ...] = (
     "orders_7d",
 )
 _CURRENCY_STRIP_RE = re.compile(r"[$€￥¥£\u00a0\s]")
+_EU_THOUSAND_INT_RE = re.compile(r"^[+-]?\d{1,3}(?:\.\d{3})+(?:,\d+)?$")
+_EN_MONTHS: dict[str, int] = {
+    "jan": 1,
+    "january": 1,
+    "feb": 2,
+    "february": 2,
+    "mar": 3,
+    "march": 3,
+    "apr": 4,
+    "april": 4,
+    "may": 5,
+    "jun": 6,
+    "june": 6,
+    "jul": 7,
+    "july": 7,
+    "aug": 8,
+    "august": 8,
+    "sep": 9,
+    "sept": 9,
+    "september": 9,
+    "oct": 10,
+    "october": 10,
+    "nov": 11,
+    "november": 11,
+    "dec": 12,
+    "december": 12,
+}
+_EN_MDY_RE = re.compile(r"^([A-Za-z]+)\.?\s+(\d{1,2}),?\s+(\d{4})$")
+_EN_DMY_RE = re.compile(r"^(\d{1,2})[-/\s]([A-Za-z]+)\.?[-/\s](\d{4})$")
+_AUTO_TARGETING_TOKENS: tuple[str, ...] = (
+    "close-match",
+    "loose-match",
+    "substitutes",
+    "complements",
+    "übereinstimmung",
+    "ersatz",
+    "ergänzung",
+    "マッチ",
+    "代替商品",
+    "補完商品",
+)
+_MATCH_TYPE_ALIASES: dict[str, str] = {
+    **{
+        k: "EXACT"
+        for k in ("EXACT", "EXAKT", "GENAU", "完全一致", "精准", "精确", "精准匹配", "精确匹配")
+    },
+    **{
+        k: "PHRASE"
+        for k in ("PHRASE", "WORTGRUPPE", "フレーズ", "フレーズ一致", "词组", "词组匹配")
+    },
+    **{k: "BROAD" for k in ("BROAD", "WEITGEHEND", "BREIT", "部分一致", "广泛", "广泛匹配")},
+    **{k: "AUTO" for k in ("AUTO", "AUTOMATIC", "AUTOMATISCH", "オート", "自动", "自动投放")},
+    **{k: "PT" for k in ("PT", "PRODUCT TARGETING", "TARGETING", "商品定投", "商品投放")},
+}
+
+
+def normalize_match_type(raw_match_type: str, targeting: str = "") -> str:
+    """将亚马逊真实后台 '-' 及德/日/中本地化匹配类型归一化为标准大写枚举。"""
+    mt = raw_match_type.strip().upper()
+    tgt = targeting.strip().lower()
+    if mt in {"", "-", "--"}:
+        if tgt == "*" or any(tok in tgt for tok in _AUTO_TARGETING_TOKENS):
+            return "AUTO"
+        if tgt.startswith(("asin=", "asin-expanded=", "category=")):
+            return "PT"
+        return "-" if mt else ""
+    return _MATCH_TYPE_ALIASES.get(mt, mt)
+
+
+def _has_required_core_headers(mapped: dict[str, int]) -> bool:
+    has_date = "date" in mapped or ("start_date" in mapped and "end_date" in mapped)
+    return has_date and all(req in mapped for req in REQUIRED_CORE_FIELDS if req != "date")
 
 
 def _map_headers(headers: list[str]) -> dict[str, int]:
@@ -201,9 +280,19 @@ def parse_int_metric(
         if allow_empty:
             return 0
         raise SearchTermParseError(f"{field_name}不能为空，请核对报表原始数据。")
-    text = text.replace(",", "")
-    if eu_number_format and re.fullmatch(r"\d{1,3}(?:\.\d{3})+", text):
-        text = text.replace(".", "")
+    if eu_number_format:
+        if _EU_THOUSAND_INT_RE.fullmatch(text):
+            text = text.replace(".", "").replace(",", ".")
+        elif "." in text and "," in text:
+            text = (
+                text.replace(".", "").replace(",", ".")
+                if text.rfind(",") > text.rfind(".")
+                else text.replace(",", "")
+            )
+        elif "," in text:
+            text = text.replace(",", ".")
+    else:
+        text = text.replace(",", "")
     try:
         dec = Decimal(text)
     except InvalidOperation as exc:
@@ -216,17 +305,40 @@ def parse_int_metric(
 
 
 def parse_report_date(raw: str | date | datetime) -> date:
-    """解析多站点常见日期格式。"""
+    """解析多站点常见日期格式（支持美站英文月份、ISO T 时间戳，不依赖系统 Locale）。"""
     if isinstance(raw, datetime):
         return raw.date()
     if isinstance(raw, date):
         return raw
     text = str(raw).strip()
+    if not text:
+        raise SearchTermParseError("日期字段为空")
+    if "T" in text or "t" in text:
+        try:
+            return datetime.fromisoformat(text.replace("Z", "+00:00").replace("z", "+00:00")).date()
+        except ValueError:
+            pass
     for fmt in ("%Y-%m-%d", "%Y/%m/%d", "%d.%m.%Y", "%m/%d/%Y", "%Y-%m-%d %H:%M:%S"):
         try:
             return datetime.strptime(text, fmt).date()
         except ValueError:
             continue
+    m_mdy = _EN_MDY_RE.match(text)
+    if m_mdy:
+        mon = _EN_MONTHS.get(m_mdy.group(1).lower())
+        if mon is not None:
+            try:
+                return date(int(m_mdy.group(3)), mon, int(m_mdy.group(2)))
+            except ValueError as exc:
+                raise SearchTermParseError(f"无法识别的日期格式: '{raw}'") from exc
+    m_dmy = _EN_DMY_RE.match(text)
+    if m_dmy:
+        mon = _EN_MONTHS.get(m_dmy.group(2).lower())
+        if mon is not None:
+            try:
+                return date(int(m_dmy.group(3)), mon, int(m_dmy.group(1)))
+            except ValueError as exc:
+                raise SearchTermParseError(f"无法识别的日期格式: '{raw}'") from exc
     raise SearchTermParseError(f"无法识别的日期格式: '{raw}'")
 
 
@@ -266,7 +378,7 @@ def decode_csv_bytes(
             except (csv.Error, StopIteration):
                 mapped = {}
             score = len(mapped)
-            complete = all(req in mapped for req in REQUIRED_CORE_FIELDS)
+            complete = _has_required_core_headers(mapped)
         else:
             score = header_score(first_line)
             complete = score >= required_matches
@@ -297,9 +409,7 @@ def read_xlsx_rows(
         if max_columns is not None and sheet.max_column and sheet.max_column > max_columns:
             raise SearchTermParseError(f"Excel 表最多支持 {max_columns} 列。")
         rows = sheet.iter_rows(values_only=True, max_col=sheet.max_column or max_columns)
-        return (
-            [["" if c is None else str(c) for c in row] for row in islice(rows, max_rows)]
-        )
+        return [["" if c is None else str(c) for c in row] for row in islice(rows, max_rows)]
     except SearchTermParseError:
         raise
     except Exception as exc:
@@ -343,30 +453,66 @@ def parse_search_term_report(
         raise SearchTermParseError("上传的搜索词报表为空，没有任何有效数据行。")
 
     col_map = _map_headers(non_empty[0])
-    missing = [req for req in REQUIRED_CORE_FIELDS if req not in col_map]
+    is_summary_report = "date" not in col_map and (
+        "start_date" in col_map and "end_date" in col_map
+    )
+    missing = [
+        req
+        for req in REQUIRED_CORE_FIELDS
+        if req not in col_map and not (req == "date" and is_summary_report)
+    ]
     if missing:
         raise MissingRequiredColumnsError(missing, non_empty[0])
 
     parsed_rows: list[SearchTermRawRow] = []
     for row_idx, raw_row in enumerate(non_empty[1:], start=2):
-        date_str = _cell(raw_row, col_map, "date")
         term = _cell(raw_row, col_map, "customer_search_term")
         campaign = _cell(raw_row, col_map, "campaign_name")
-        if not date_str or not term or not campaign:
-            continue
+        if is_summary_report:
+            start_str = _cell(raw_row, col_map, "start_date")
+            end_str = _cell(raw_row, col_map, "end_date")
+            if not start_str or not end_str or not term or not campaign:
+                continue
+            parsed_start = parse_report_date(start_str)
+            parsed_end = parse_report_date(end_str)
+            if parsed_start > parsed_end:
+                raise SearchTermParseError(
+                    f"第 {row_idx} 行开始日期 ({parsed_start}) 晚于结束日期 ({parsed_end})"
+                )
+            row_start_date: date | None = parsed_start
+            row_end_date: date | None = parsed_end
+            row_report_date = parsed_end
+        else:
+            date_str = _cell(raw_row, col_map, "date")
+            if not date_str or not term or not campaign:
+                continue
+            row_report_date = parse_report_date(date_str)
+            row_start_date = (
+                parse_report_date(_cell(raw_row, col_map, "start_date"))
+                if _cell(raw_row, col_map, "start_date")
+                else None
+            )
+            row_end_date = (
+                parse_report_date(_cell(raw_row, col_map, "end_date"))
+                if _cell(raw_row, col_map, "end_date")
+                else None
+            )
         row_cur = _cell(raw_row, col_map, "currency", cfg.currency) or cfg.currency
         spend_raw = _cell(raw_row, col_map, "spend")
         eu_fmt = cfg.eu_number_format or (row_cur.upper() == "EUR" and "," in spend_raw)
+        targeting_val = _cell(raw_row, col_map, "targeting")
         parsed_rows.append(
             SearchTermRawRow(
-                report_date=parse_report_date(date_str),
+                report_date=row_report_date,
                 site=cfg.site,
                 portfolio_name=_cell(raw_row, col_map, "portfolio_name"),
                 currency=row_cur.upper(),
                 campaign_name=campaign,
                 ad_group_name=_cell(raw_row, col_map, "ad_group_name"),
-                targeting=_cell(raw_row, col_map, "targeting"),
-                match_type=_cell(raw_row, col_map, "match_type").upper(),
+                targeting=targeting_val,
+                match_type=normalize_match_type(
+                    _cell(raw_row, col_map, "match_type"), targeting_val
+                ),
                 customer_search_term=term,
                 impressions=parse_int_metric(
                     _cell(raw_row, col_map, "impressions", "0"),
@@ -398,12 +544,16 @@ def parse_search_term_report(
                 sku=_cell(raw_row, col_map, "sku"),
                 asin=_cell(raw_row, col_map, "asin").upper(),
                 store_id=_cell(raw_row, col_map, "store_id", store_id) or store_id,
+                report_start_date=row_start_date,
+                report_end_date=row_end_date,
             )
         )
 
     if not parsed_rows:
         raise SearchTermParseError("报表表头校验通过，但未解析出有效明细行。")
     dates = [r.report_date for r in parsed_rows]
+    start_dates = [r.report_start_date for r in parsed_rows if r.report_start_date is not None]
+    end_dates = [r.report_end_date for r in parsed_rows if r.report_end_date is not None]
     return ParsedSearchTermReport(
         site=cfg.site,
         encoding_used=encoding_used,
@@ -413,4 +563,7 @@ def parse_search_term_report(
         max_date=max(dates),
         rows=parsed_rows,
         store_id=store_id or "default",
+        is_summary_report=is_summary_report,
+        report_start_date=min(start_dates) if start_dates else min(dates),
+        report_end_date=max(end_dates) if end_dates else max(dates),
     )

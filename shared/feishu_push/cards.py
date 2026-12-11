@@ -85,15 +85,22 @@ def _format_item_markdown(*, idx: int, item: dict[str, str], currency: str, colo
     return "\n".join(lines)
 
 
-def _format_state_badge(state: dict[str, str]) -> str:
+def _format_state_badge(state: dict[str, str], *, default_dry_run: bool = True) -> str:
     act = state.get("action", "")
     op = state.get("operator", "运营")
     ts = state.get("handled_at", "")
     suf = f"（{op} / {ts}）" if ts else f"（{op}）"
+    raw_dry = state.get("dry_run")
+    is_dry = default_dry_run if raw_dry is None else (str(raw_dry).lower() not in {"0", "false"})
+    mode_lbl = (
+        "DRY-RUN"
+        if is_dry
+        else ("实盘已执行" if str(state.get("executed") or "") in {"1", "true"} else "实盘已确认")
+    )
     badges = {
-        "approve": f"<font color='green'>✅ 已确认否词{suf} · DRY-RUN</font>",
-        "approve_bid_down": f"<font color='green'>✅ 已确认降价{suf} · DRY-RUN</font>",
-        "approve_harvest": f"<font color='green'>✅ 已确认提词{suf} · DRY-RUN</font>",
+        "approve": f"<font color='green'>✅ 已确认否词{suf} · {mode_lbl}</font>",
+        "approve_bid_down": f"<font color='green'>✅ 已确认降价{suf} · {mode_lbl}</font>",
+        "approve_harvest": f"<font color='green'>✅ 已确认提词{suf} · {mode_lbl}</font>",
         "reject": f"<font color='red'>❌ 已驳回{suf} · 已加入白名单</font>",
         "skip": f"<font color='grey'>⏭ 已跳过{suf} · 暂缓观察</font>",
     }
@@ -112,6 +119,7 @@ def _append_interactive_group(
     card_id: str,
     states: dict[str, dict[str, str]],
     limit: int,
+    dry_run: bool = True,
     site: str = "",
     empty_tip: str = "",
     group_title: str = "",
@@ -131,7 +139,7 @@ def _append_interactive_group(
             _md(_format_item_markdown(idx=idx, item=item, currency=currency, color=color))
         )
         if item_id in states:
-            target.append(_md(_format_state_badge(states[item_id])))
+            target.append(_md(_format_state_badge(states[item_id], default_dry_run=dry_run)))
         else:
             raw_val = {
                 "site": site,
@@ -161,6 +169,30 @@ def _append_interactive_group(
         )
 
 
+def _format_ngram_line(g: dict[str, str], currency: str, *, include_clicks: bool) -> str:
+    try:
+        orders_int = int(str(g.get("orders") or "0") or 0)
+    except ValueError:
+        orders_int = 0
+    head = (
+        f"- **{g.get('ngram', '')}**（{g.get('n', '1')}-gram）："
+        f"命中 {g.get('term_count', '0')} 词"
+    )
+    if orders_int > 0:
+        acos_txt = g.get("acos") or "偏高"
+        clicks_part = (
+            f" · 累计 {g.get('clicks', '0')} 点击 {orders_int} 单"
+            if include_clicks
+            else f" · {orders_int} 单"
+        )
+        return (
+            f"{head}{clicks_part}（ACOS {acos_txt}） · "
+            f"花费 **{g.get('spend', '0')} {currency}**（高ACOS评估，禁直接否根）"
+        )
+    clicks_part = f" · 累计 {g.get('clicks', '0')} 点击 0 单" if include_clicks else ""
+    return f"{head}{clicks_part} · 浪费 **{g.get('spend', '0')} {currency}**"
+
+
 def _format_extra_blocks(
     *,
     ngrams: list[dict[str, str]],
@@ -171,12 +203,8 @@ def _format_extra_blocks(
 ) -> list[str]:
     blocks: list[str] = []
     if ngrams:
-        lines = [
-            f"- **{g.get('ngram', '')}**（{g.get('n', '1')}-gram）："
-            f"命中 {g.get('term_count', '0')} 词 · 浪费 **{g.get('spend', '0')} {currency}**"
-            for g in ngrams[:3]
-        ]
-        blocks.append("🧬 **N-gram 词根出血**\n" + "\n".join(lines))
+        lines = [_format_ngram_line(g, currency, include_clicks=False) for g in ngrams[:3]]
+        blocks.append("🧬 **烧钱词根预警**\n" + "\n".join(lines))
     if inv_alerts:
         lines = [
             f"- **{a.get('asin', '')}**（{a.get('sku', '')}）："
@@ -316,17 +344,13 @@ def build_ppc_inspection_card(
             card_id=card_id,
             states=states,
             limit=lim,
+            dry_run=dry_run,
             empty_tip=tip,
         )
 
     if ngrams:
-        lines = [
-            f"- **{g.get('ngram', '')}**（{g.get('n', '1')}-gram）："
-            f"命中 {g.get('term_count', '0')} 词 · "
-            f"累计 {g.get('clicks', '0')} 点击 0 单 · 浪费 **{g.get('spend', '0')} {currency}**"
-            for g in ngrams[:5]
-        ]
-        elements.extend([{"tag": "hr"}, _md("🧬 **N-gram 词根隐性出血预警**\n" + "\n".join(lines))])
+        lines = [_format_ngram_line(g, currency, include_clicks=True) for g in ngrams[:5]]
+        elements.extend([{"tag": "hr"}, _md("🧬 **烧钱词根预警**\n" + "\n".join(lines))])
     if inv_alerts:
         lines = [
             f"- **{a.get('asin', '')}**（{a.get('sku', '')}）："
@@ -519,6 +543,7 @@ def build_multi_site_ppc_card(
                 card_id=card_id,
                 states=states,
                 limit=alloc[g_key],
+                dry_run=dry_run,
                 site=site,
                 group_title=g_title,
                 overflow_notes=overflow,
