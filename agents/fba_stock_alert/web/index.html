@@ -1,0 +1,378 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>FBA 断货预警 · 跨境 AI 工具箱</title>
+  <style>
+    :root {
+      --bg:#f5f7fa; --surface:#fff; --border:#e5e7eb; --border-strong:#d0d5dd;
+      --text:#1f2329; --secondary:#646a73; --muted:#8f959e; --primary:#3370ff;
+      --primary-hover:#245bdb; --primary-soft:#eef4ff; --danger:#b42318;
+      --danger-soft:#fef3f2; --warning:#a14a00; --warning-soft:#fff7e6;
+      --success:#008a20; --success-soft:#ecfdf3; --radius:10px;
+      --shadow:0 1px 3px rgba(15,23,42,.06);
+    }
+    * { box-sizing:border-box; }
+    body { margin:0; display:flex; min-height:100vh; font:14px/1.5 "PingFang SC","Microsoft YaHei",-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif; color:var(--text); background:var(--bg); }
+    .sidebar { width:236px; flex-shrink:0; display:flex; flex-direction:column; justify-content:space-between; padding:20px 14px; background:var(--surface); border-right:1px solid var(--border); }
+    .brand { padding:4px 10px 16px; border-bottom:1px solid var(--border); margin-bottom:14px; }
+    .brand-title { font-size:16px; font-weight:700; }
+    .brand-sub { font-size:12px; color:var(--secondary); margin-top:4px; }
+    .nav-group-label { font-size:11px; color:var(--muted); padding:6px 10px; font-weight:600; margin-top:16px; }
+    .nav-item { display:flex; align-items:center; justify-content:space-between; padding:9px 12px; margin-bottom:4px; border-radius:8px; color:var(--text); font-size:13px; text-decoration:none; }
+    a.nav-item:hover { background:#f2f4f7; }
+    a.nav-item[aria-current="page"] { background:var(--primary-soft); color:var(--primary); font-weight:600; }
+    .nav-item.planned { opacity:.55; }
+    .nav-badge { font-size:11px; padding:1px 6px; border-radius:999px; background:#f2f3f5; color:var(--secondary); white-space:nowrap; }
+    .nav-badge.live { color:var(--primary); background:var(--primary-soft); }
+    [aria-current="page"] .nav-badge { background:#d6e4ff; }
+    .status-box { border-top:1px solid var(--border); padding-top:14px; font-size:12px; color:var(--secondary); }
+    .status-row { display:flex; align-items:center; gap:6px; }
+    .dot { width:8px; height:8px; border-radius:50%; background:var(--muted); }
+    .dot.ok { background:var(--success); }
+    .dot.error { background:var(--danger); }
+    .main { flex:1; min-width:0; max-width:1360px; width:100%; margin:0 auto; padding:22px 26px 48px; }
+    .page-header, .toolbar, .actions { display:flex; flex-wrap:wrap; align-items:center; gap:10px; }
+    .page-header, .toolbar { justify-content:space-between; }
+    .page-header { margin-bottom:18px; }
+    h1 { margin:0; font-size:20px; font-weight:700; }
+    h2 { margin:0; font-size:15px; }
+    p { margin:0; }
+    .secondary { color:var(--secondary); }
+    .page-desc { margin-top:2px; font-size:13px; }
+    .btn.mobile-nav { display:none; }
+    .guard-pill { display:inline-flex; align-items:center; padding:6px 12px; border:1px solid #b7eb8f; border-radius:999px; background:var(--success-soft); color:var(--success); font-size:12px; font-weight:600; }
+    .card, .kpi-card { background:var(--surface); border:1px solid var(--border); border-radius:var(--radius); box-shadow:var(--shadow); }
+    .card { padding:16px 18px; margin-bottom:16px; }
+    .fields, .upload-fields, .kpi-grid { display:grid; gap:12px; }
+    .fields { grid-template-columns:repeat(3,minmax(0,1fr)); margin:14px 0; }
+    .upload-fields { grid-template-columns:repeat(2,minmax(0,1fr)); margin-bottom:14px; }
+    .field { display:grid; gap:5px; min-width:0; font-weight:600; font-size:12px; color:var(--secondary); }
+    .upload-field { padding:10px 12px; border:1px dashed var(--border-strong); border-radius:8px; background:#fafbfc; }
+    .upload-field:focus-within { border-color:var(--primary); }
+    input, select, button { font:inherit; color:inherit; }
+    input:not([type="file"]), select { width:100%; min-width:0; height:36px; padding:0 10px; border:1px solid var(--border-strong); border-radius:8px; background:var(--surface); font-size:13px; color:var(--text); }
+    input[type="file"] { width:100%; min-width:0; font-weight:400; font-size:13px; }
+    input::file-selector-button { margin-right:8px; padding:5px 9px; border:1px solid var(--border); border-radius:6px; color:var(--text); background:var(--surface); cursor:pointer; }
+    .btn { min-height:36px; padding:0 14px; display:inline-flex; align-items:center; border:1px solid var(--border-strong); border-radius:8px; background:var(--surface); color:var(--text); font-size:13px; font-weight:600; text-decoration:none; cursor:pointer; }
+    .btn:hover:not(:disabled) { background:#f7f8fa; }
+    .btn:disabled { opacity:.55; cursor:not-allowed; }
+    .btn-primary { background:var(--primary); color:white; border-color:var(--primary); }
+    .btn-primary:hover:not(:disabled) { background:var(--primary-hover); border-color:var(--primary-hover); }
+    .btn-sm { min-height:28px; padding:0 10px; font-size:12px; border-radius:6px; }
+    .notice:not(:empty) { margin-top:10px; font-size:13px; color:var(--secondary); }
+    .notice.error { padding:8px 10px; border-radius:6px; background:var(--danger-soft); color:var(--danger); }
+    .kpi-grid { grid-template-columns:repeat(4,minmax(0,1fr)); margin-bottom:16px; }
+    .kpi-card { min-width:0; padding:14px 16px; }
+    .kpi-label, .kpi-meta { font-size:12px; color:var(--secondary); }
+    .kpi-value { font-size:22px; font-weight:700; margin:4px 0; font-variant-numeric:tabular-nums; }
+    .risk-text { color:var(--danger); }
+    .review-text { color:var(--warning); }
+    .result-toolbar { margin-bottom:12px; }
+    .scope { margin-top:3px; font-size:12px; overflow-wrap:anywhere; }
+    .tabs { display:flex; gap:6px; flex-wrap:wrap; }
+    .tab { padding:6px 11px; border:1px solid var(--border); border-radius:999px; background:var(--surface); color:var(--secondary); font-size:12px; font-weight:600; cursor:pointer; }
+    .tab[aria-pressed="true"] { background:var(--primary); border-color:var(--primary); color:white; }
+    .search { width:min(100%,240px); }
+    .table-wrap { overflow-x:auto; margin-top:12px; }
+    table { border-collapse:collapse; width:100%; min-width:780px; font-variant-numeric:tabular-nums; font-size:13px; }
+    th, td { padding:10px 12px; text-align:left; border-bottom:1px solid var(--border); vertical-align:top; }
+    th { background:#f9fafb; color:var(--secondary); font-size:12px; white-space:nowrap; }
+    tr:hover td { background:#fafbfc; }
+    td:first-child { overflow-wrap:anywhere; min-width:112px; max-width:180px; }
+    .sku { font-weight:700; }
+    .asin { color:var(--secondary); font-size:12px; }
+    .status { display:inline-block; white-space:nowrap; padding:2px 8px; border-radius:999px; font-size:12px; font-weight:600; background:#f2f3f5; color:var(--secondary); }
+    .stockout, .high { background:var(--danger-soft); color:var(--danger); }
+    .watch, .review { background:var(--warning-soft); color:var(--warning); }
+    .normal { background:var(--success-soft); color:var(--success); }
+    .empty-state { margin:12px 0 0; padding:24px 12px; background:#f9fafb; color:var(--secondary); text-align:center; border-radius:8px; }
+    summary { cursor:pointer; font-weight:700; }
+    #card-preview { margin-top:12px; padding:14px; border:1px solid var(--border); border-radius:8px; background:#f9fafb; }
+    #card-preview h3 { margin:0 0 8px; font-size:15px; }
+    #card-preview p { margin-top:6px; white-space:pre-line; overflow-wrap:anywhere; }
+    .pager { margin-top:12px; font-size:12px; color:var(--secondary); }
+    [hidden] { display:none !important; }
+    @media (max-width:960px) {
+      .sidebar { display:none; }
+      .btn.mobile-nav { display:inline-flex; }
+      .main { padding:18px 16px 32px; }
+    }
+    @media (max-width:640px) {
+      .fields, .kpi-grid { grid-template-columns:repeat(2,minmax(0,1fr)); }
+      .upload-fields { grid-template-columns:1fr; }
+      .fields .field:last-child { grid-column:1 / -1; }
+      .card { padding:14px; }
+    }
+  </style>
+</head>
+<body>
+  <aside class="sidebar">
+    <div>
+      <div class="brand">
+        <div class="brand-title">🧭 跨境 AI 工具箱</div>
+        <div class="brand-sub">企业级运营智能工作台</div>
+      </div>
+      <nav aria-label="工作台功能">
+        <a class="nav-item" href="/"><span>🔍 PPC 搜索词巡检</span><span class="nav-badge live">已上线</span></a>
+        <div class="nav-group-label">更多智能助手</div>
+        <div class="nav-item planned" aria-disabled="true"><span>📝 Listing 合规优化</span><span class="nav-badge">规划中</span></div>
+        <a class="nav-item" href="/fba-stock-alert" aria-current="page"><span>📦 FBA 断货预警</span><span class="nav-badge live">已上线</span></a>
+        <div class="nav-item planned" aria-disabled="true"><span>💬 买家售后助手</span><span class="nav-badge">规划中</span></div>
+      </nav>
+    </div>
+    <div class="status-box" role="status"><div class="status-row"><span id="health-dot" class="dot"></span><span id="health-text">正在检测内核服务…</span></div></div>
+  </aside>
+  <main class="main">
+    <header class="page-header">
+      <div>
+        <h1>亚马逊 FBA 断货预警工作台</h1>
+        <p class="page-desc secondary">按当前可售覆盖天数判级，单列含在途库存的覆盖天数。</p>
+      </div>
+      <div class="actions">
+        <a class="btn btn-sm mobile-nav" href="/">返回 PPC 巡检</a>
+        <span class="guard-pill">飞书卡片仅预览</span>
+      </div>
+    </header>
+    <section class="card" aria-labelledby="source-title">
+      <div class="toolbar">
+        <h2 id="source-title">巡检数据</h2>
+        <div class="actions">
+          <a class="btn btn-sm" href="/api/v1/fba-stock-alert/templates/inventory">下载库存模板</a>
+          <a class="btn btn-sm" href="/api/v1/fba-stock-alert/templates/sales">下载销量模板</a>
+        </div>
+      </div>
+      <form id="upload">
+        <div class="fields">
+          <label class="field">目标站点 <select name="site" id="site"><option value="US">美国站（US）</option><option value="DE">德国站（DE）</option><option value="JP">日本站（JP）</option></select></label>
+          <label class="field">店铺 ID <input name="store" maxlength="100" placeholder="填写报表所属店铺" required></label>
+          <label class="field">库存快照日期（留空用站点当天） <input name="reference_date" type="date"></label>
+        </div>
+        <div class="upload-fields">
+          <label class="field upload-field">库存快照（CSV / XLSX） <input name="inventory" type="file" accept=".csv,.xlsx" required></label>
+          <label class="field upload-field">快照日前 30 天日销量（CSV / XLSX） <input name="sales" type="file" accept=".csv,.xlsx" required></label>
+        </div>
+        <div class="actions">
+          <button class="btn btn-primary" type="submit">运行预警</button>
+          <button class="btn" type="button" id="demo">加载演示数据</button>
+        </div>
+      </form>
+      <p id="notice" class="notice" role="status"></p>
+    </section>
+    <section class="kpi-grid" aria-label="风险概览">
+      <div class="kpi-card"><div class="kpi-label">监控 MSKU</div><div id="kpi-total" class="kpi-value">—</div><div class="kpi-meta">本次巡检范围</div></div>
+      <div class="kpi-card"><div class="kpi-label">已断货</div><div id="kpi-stockout" class="kpi-value risk-text">—</div><div class="kpi-meta">当前可售库存为 0</div></div>
+      <div class="kpi-card"><div class="kpi-label">高危</div><div id="kpi-high" class="kpi-value risk-text">—</div><div class="kpi-meta">可售覆盖不足 25 天</div></div>
+      <div class="kpi-card"><div class="kpi-label">待核对</div><div id="kpi-review" class="kpi-value review-text">—</div><div class="kpi-meta">缺报或需要核对匹配</div></div>
+    </section>
+    <section class="card" id="initial-results">
+      <h2>预警明细</h2>
+      <p class="empty-state">上传库存和日销量报表，或加载演示数据查看预警明细。</p>
+    </section>
+    <section id="results" hidden aria-labelledby="result-title">
+      <section class="card" aria-label="库存明细">
+        <div class="toolbar result-toolbar">
+          <div><h2 id="result-title">预警明细</h2><p id="scope" class="secondary scope"></p></div>
+          <button class="btn btn-sm" id="export" type="button">导出筛选结果 CSV</button>
+        </div>
+        <div class="toolbar">
+          <div class="tabs" id="counts" role="group" aria-label="按预警状态筛选"></div>
+          <div class="search"><input id="search" type="search" aria-label="搜索 MSKU 或 ASIN" placeholder="搜索 MSKU 或 ASIN"></div>
+        </div>
+        <div class="table-wrap">
+          <table>
+            <thead><tr>
+              <th>MSKU / ASIN</th><th>状态</th><th>可售</th><th>在途</th><th>加权日均</th>
+              <th>可售覆盖天数</th><th>含在途覆盖天数</th><th>有效天数（7 / 30 天）</th><th>判级依据</th>
+            </tr></thead>
+            <tbody id="rows"></tbody>
+          </table>
+        </div>
+        <div class="toolbar pager">
+          <span id="page-info" aria-live="polite"></span>
+          <div class="actions"><button class="btn btn-sm" id="prev" type="button">上一页</button><button class="btn btn-sm" id="next" type="button">下一页</button></div>
+        </div>
+      </section>
+      <details class="card">
+        <summary>飞书预警卡片预览</summary>
+        <div id="card-preview"></div>
+      </details>
+    </section>
+  </main>
+  <script>
+    const $ = (id) => document.getElementById(id);
+    const api = "/api/v1/fba-stock-alert";
+    const labels = {stockout:"已断货", high:"高危", review:"待核对", watch:"关注补货", no_sales:"无动销", normal:"正常"};
+    const state = {data:null, filter:"", page:0};
+    const pageSize = 50;
+
+    function value(raw) { return raw ?? "—"; }
+
+    function renderMetrics(report) {
+      $("kpi-total").textContent = value(report?.rows.length);
+      for (const status of ["stockout", "high", "review"]) {
+        $("kpi-" + status).textContent = value(report?.counts[status]);
+      }
+    }
+
+    async function checkHealth() {
+      try {
+        const response = await fetch("/health", {cache:"no-store"});
+        if (!response.ok) throw new Error("Health check failed");
+        $("health-dot").classList.add("ok");
+        $("health-text").textContent = "内核服务在线";
+      } catch {
+        $("health-dot").classList.add("error");
+        $("health-text").textContent = "内核服务暂不可用";
+      }
+    }
+
+    function filteredRows() {
+      const term = $("search").value.trim().toLowerCase();
+      return state.data.report.rows.filter((row) =>
+        (!state.filter || row.status === state.filter) &&
+        (!term || row.msku.toLowerCase().includes(term) || row.asin.toLowerCase().includes(term))
+      );
+    }
+
+    function renderRows() {
+      const results = filteredRows();
+      const offset = state.page * pageSize;
+      const tbody = $("rows");
+      tbody.replaceChildren();
+      for (const row of results.slice(offset, offset + pageSize)) {
+        const tr = tbody.insertRow();
+        const product = tr.insertCell();
+        const sku = document.createElement("div");
+        sku.className = "sku";
+        sku.textContent = row.msku;
+        product.append(sku);
+        if (row.asin) {
+          const asin = document.createElement("div");
+          asin.className = "asin";
+          asin.textContent = row.asin;
+          product.append(asin);
+        }
+        const badge = document.createElement("span");
+        badge.className = "status " + row.status;
+        badge.textContent = labels[row.status];
+        tr.insertCell().append(badge);
+        for (const field of ["fulfillable", "inbound", "daily_sales", "cover", "cover_with_inbound"]) {
+          const raw = row[field];
+          tr.insertCell().textContent = field === "daily_sales" && raw !== null
+            ? String(raw).replace(/(\.\d{2})\d+$/, "$1") : value(raw);
+        }
+        tr.insertCell().textContent = row.valid_days_7 + " / " + row.valid_days_30;
+        tr.insertCell().textContent = row.reason;
+      }
+      $("page-info").textContent = results.length
+        ? `${offset + 1}–${Math.min(offset + pageSize, results.length)} / ${results.length} 条`
+        : "暂无符合条件的记录";
+      $("export").disabled = !results.length;
+      $("prev").disabled = state.page === 0;
+      $("next").disabled = offset + pageSize >= results.length;
+    }
+
+    function render(data) {
+      state.data = data;
+      state.filter = "";
+      state.page = 0;
+      $("search").value = "";
+      const {report, card, source} = data;
+      renderMetrics(report);
+      $("scope").textContent = [
+        source === "mock" ? "演示数据" : "离线报表", report.site, report.store,
+        report.reference_date, report.timezone, report.rows.length + " 个 MSKU"
+      ].join(" · ");
+      $("counts").replaceChildren();
+      for (const [status, label] of [["", "全部"], ...Object.entries(labels)]) {
+        const button = document.createElement("button");
+        button.type = "button";
+        button.className = "tab";
+        button.setAttribute("aria-pressed", String(status === state.filter));
+        const count = status ? report.counts[status] : report.rows.length;
+        button.textContent = `${label} (${count})`;
+        button.addEventListener("click", () => {
+          state.filter = status;
+          state.page = 0;
+          for (const entry of $("counts").children) {
+            entry.setAttribute("aria-pressed", String(entry === button));
+          }
+          renderRows();
+        });
+        $("counts").append(button);
+      }
+      $("card-preview").replaceChildren();
+      const title = document.createElement("h3");
+      title.textContent = card.header.title.content;
+      $("card-preview").append(title);
+      for (const item of card.elements) {
+        const paragraph = document.createElement("p");
+        paragraph.textContent = item.text.content;
+        $("card-preview").append(paragraph);
+      }
+      $("initial-results").hidden = true;
+      $("results").hidden = false;
+      renderRows();
+    }
+
+    async function load(path, options) {
+      const buttons = $("upload").querySelectorAll("button");
+      buttons.forEach((button) => { button.disabled = true; });
+      $("notice").classList.remove("error");
+      $("notice").textContent = "正在读取并分析数据…";
+      $("results").hidden = true;
+      $("initial-results").hidden = false;
+      state.data = null;
+      renderMetrics();
+      try {
+        const response = await fetch(api + path, options);
+        const data = await response.json();
+        if (!response.ok) throw new Error(typeof data.detail === "string" ? data.detail : "请检查站点、日期和上传文件。");
+        render(data);
+        $("notice").textContent = data.source === "mock" ? "已加载演示数据。" : "分析完成。";
+      } catch (error) {
+        $("notice").classList.add("error");
+        $("notice").textContent = error.message;
+      } finally {
+        buttons.forEach((button) => { button.disabled = false; });
+      }
+    }
+
+    $("upload").addEventListener("submit", (event) => {
+      event.preventDefault();
+      const form = new FormData(event.currentTarget);
+      if (!form.get("reference_date")) form.delete("reference_date");
+      load("/analyze", {method:"POST", body:form});
+    });
+    $("demo").addEventListener("click", () => load("/demo?site=" + encodeURIComponent($("site").value)));
+    $("search").addEventListener("input", () => { state.page = 0; renderRows(); });
+    $("prev").addEventListener("click", () => { state.page--; renderRows(); });
+    $("next").addEventListener("click", () => { state.page++; renderRows(); });
+
+    function csvCell(value) {
+      const text = String(value ?? "");
+      const safe = /^[\s]*[=+\-@\t\r\n]/.test(text) ? "'" + text : text;
+      return '"' + safe.replaceAll('"', '""') + '"';
+    }
+
+    $("export").addEventListener("click", () => {
+      const {report} = state.data;
+      const columns = ["站点","店铺","快照日期","MSKU","ASIN","状态","可售","在途","加权日均","可售覆盖天数","含在途覆盖天数","原因"];
+      const rows = filteredRows().map((row) => [
+        report.site, report.store, report.reference_date, row.msku, row.asin, labels[row.status],
+        row.fulfillable, row.inbound, row.daily_sales, row.cover, row.cover_with_inbound, row.reason,
+      ]);
+      const output = [columns, ...rows].map((line) => line.map(csvCell).join(",")).join("\r\n");
+      const url = URL.createObjectURL(new Blob(["\ufeff", output], {type:"text/csv;charset=utf-8"}));
+      const link = document.createElement("a");
+      link.href = url;
+      link.download = `fba-alert-${report.site}-${report.reference_date}.csv`;
+      link.click();
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+    });
+    checkHealth();
+  </script>
+</body>
+</html>
