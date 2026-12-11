@@ -1,0 +1,172 @@
+# 亚马逊 PPC 搜索词巡检与智能否词/调价 Agent Dify 薄壳工作流 DSL（基于 templates/dify_base_workflow.yml v0.7.0）
+version: 0.7.0
+kind: app
+app:
+  name: "亚马逊 PPC 搜索词巡检助手"
+  mode: workflow
+  icon: "🎯"
+  icon_background: "#E8F3FF"
+  description: "四节点薄壳工作流：选择站点/数据源 -> 调用本地 FastAPI 确定性内核（支持 Live ERP 与离线 CSV 保底） -> LLM 归纳早会摘要 -> 输出审词结果与 Bulk 草稿"
+  use_icon_as_answer_icon: false
+workflow:
+  environment_variables: []
+  conversation_variables: []
+  features:
+    file_upload:
+      enabled: false
+      allowed_file_types:
+        - document
+      allowed_file_extensions:
+        - .csv
+        - .xlsx
+        - .xls
+      allowed_file_upload_methods:
+        - local_file
+      number_limits: 3
+    opening_statement: "请选择目标站点（US/DE/JP），系统将自动剔除近 72 小时未归因数据并生成否词、降价与提词建议。"
+    retriever_resource:
+      enabled: false
+    sensitive_word_avoidance:
+      enabled: false
+    speech_to_text:
+      enabled: false
+    suggested_questions: []
+    suggested_questions_after_answer:
+      enabled: false
+    text_to_speech:
+      enabled: false
+      language: ""
+      voice: ""
+  graph:
+    nodes:
+      - id: "start_node"
+        data:
+          type: start
+          title: "开始"
+          desc: "接收目标站点、数据源模式与可选离线 CSV 保底文本"
+          variables:
+            - variable: marketplace
+              label: "目标站点（美国站 US / 德国站 DE / 日本站 JP）"
+              type: select
+              options:
+                - US
+                - DE
+                - JP
+              required: true
+            - variable: erp_mode
+              label: "数据来源（实时ERP live / 演示数据 mock）"
+              type: select
+              options:
+                - live
+                - mock
+              required: false
+            - variable: offline_csv_text
+              label: "离线报表内容（选填，ERP 维护时直接粘贴 CSV 文本保底）"
+              type: paragraph
+              required: false
+            - variable: payload_text
+              label: "运营备注（选填，如近期活动或重点推新品）"
+              type: paragraph
+              required: false
+        position:
+          x: 80
+          y: 240
+      - id: "deterministic_tool_node"
+        data:
+          type: http-request
+          title: "PPC 确定性内核巡检"
+          desc: "调用本地 FastAPI 服务完成时区对齐、72h 归因剔除、Decimal 聚合与语义分类"
+          method: post
+          url: "http://host.docker.internal:8100/api/v1/ad-neg-keywords/inspect/dify"
+          authorization:
+            type: no-auth
+          headers: ""
+          params: ""
+          body:
+            type: x-www-form-urlencoded
+            data:
+              - key: "site"
+                type: "text"
+                value: "{{#start_node.marketplace#}}"
+              - key: "erp_mode"
+                type: "text"
+                value: "{{#start_node.erp_mode#}}"
+              - key: "offline_csv_text"
+                type: "text"
+                value: "{{#start_node.offline_csv_text#}}"
+              - key: "notes"
+                type: "text"
+                value: "{{#start_node.payload_text#}}"
+              - key: "use_llm"
+                type: "text"
+                value: "true"
+              - key: "push_feishu"
+                type: "text"
+                value: "false"
+              - key: "dry_run"
+                type: "text"
+                value: "true"
+          timeout:
+            connect: 10
+            read: 120
+            write: 30
+        position:
+          x: 380
+          y: 240
+      - id: "llm_summary_node"
+        data:
+          type: llm
+          title: "早会行动摘要归纳"
+          desc: "严格基于确定性内核返回 JSON 生成中文早会行动摘要，禁止修改任何数值"
+          model:
+            provider: openai
+            name: deepseek-flash
+            mode: chat
+            completion_params:
+              temperature: 0.2
+          prompt_template:
+            - role: system
+              text: "你是严谨的跨境电商亚马逊广告运营总监。请严格基于传入的确定性巡检 JSON 结果，按【高危建议否词】【降价观察】【潜力提词】【归因延迟保护提醒】四部分输出中文早会行动摘要。严禁编造或修改任何金额、点击、订单与 ACOS 数值；小语种必须保留逐词简体中文直译；所有中文翻译与摘要正文必须一律使用中国大陆规范简体中文，严禁出现繁体中文；每条诊断原因控制在15~20个中文字内，用亚马逊运营大白话直接说结论（如：买家要3.5mm有线耳机，本品纯无线不兼容）。"
+            - role: user
+              text: "站点：{{#start_node.marketplace#}}\n运营备注：{{#start_node.payload_text#}}\n巡检确定性结果：\n{{#deterministic_tool_node.body#}}"
+          context:
+            enabled: false
+            variable_selector: []
+          vision:
+            enabled: false
+        position:
+          x: 680
+          y: 240
+      - id: "end_node"
+        data:
+          type: end
+          title: "结束"
+          desc: "输出早会行动摘要与确定性明细 JSON"
+          outputs:
+            - variable: summary
+              value_selector:
+                - llm_summary_node
+                - text
+            - variable: raw_metrics
+              value_selector:
+                - deterministic_tool_node
+                - body
+        position:
+          x: 980
+          y: 240
+    edges:
+      - id: "start-to-tool"
+        source: "start_node"
+        sourceHandle: "source"
+        target: "deterministic_tool_node"
+        targetHandle: "target"
+      - id: "tool-to-llm"
+        source: "deterministic_tool_node"
+        sourceHandle: "source"
+        target: "llm_summary_node"
+        targetHandle: "target"
+      - id: "llm-to-end"
+        source: "llm_summary_node"
+        sourceHandle: "source"
+        target: "end_node"
+        targetHandle: "target"

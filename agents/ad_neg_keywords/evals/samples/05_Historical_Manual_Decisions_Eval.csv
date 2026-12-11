@@ -1,0 +1,41 @@
+﻿eval_id,site,campaign_name,asin,sku,customer_search_term,settled_clicks,settled_spend,currency,settled_orders_7d,settled_acos_pct,manual_decision,decision_reason
+EVAL-001,US,CMP-US-SP-EARBUD-AUTO,B09X8899AA,CB-EARBUD-PRO-BLK,wired headphones 3.5mm jack,35,48.68,USD,0,N/A(0转化),精准否定,非无线蓝牙产品（3.5mm有线耳机），已过归因窗口高点击零转化
+EVAL-002,US,CMP-US-SP-EARBUD-AUTO,B09X8899AA,CB-EARBUD-PRO-BLK,airpods pro replacement ear tips silicone,31,39.02,USD,0,N/A(0转化),精准否定,买家仅需购买硅胶替换耳帽配件而非整机耳机，转化意图不匹配
+EVAL-003,US,CMP-US-SP-EARBUD-AUTO,B09X8899AA,CB-EARBUD-PRO-BLK,sony wf 1000xm5,29,46.34,USD,0,N/A(0转化),精准否定,头部大牌强品牌词，产品溢价差距大导致高点击零转化
+EVAL-004,US,CMP-US-SP-EARBUD-AUTO,B09X8899AA,CB-EARBUD-PRO-BLK,bose quietcomfort earbuds,29,45.69,USD,0,N/A(0转化),精准否定,竞品旗舰品牌词，点选率高但无转化
+EVAL-005,US,CMP-US-SP-MECHKB-BROAD,B09K7755BB,CB-KB-MECH-75,ipad keyboard case 10th generation,32,51.93,USD,0,N/A(0转化),精准否定,iPad平板保护套键盘与75%桌面机械键盘完全不兼容
+EVAL-006,US,CMP-US-SP-MECHKB-BROAD,B09K7755BB,CB-KB-MECH-75,silent membrane keyboard cheap,31,41.28,USD,0,N/A(0转化),精准否定,寻找低价静音薄膜键盘，与客单价89.99机械键盘定位冲突
+EVAL-007,US,CMP-US-SP-MECHKB-BROAD,B09K7755BB,CB-KB-MECH-75,keychron k2 pro,30,47.40,USD,0,N/A(0转化),精准否定,竞品知名型号词，高点击无转化
+EVAL-008,DE,CMP-DE-SP-PETFEEDER-MAN,B09P4433CC,CB-PET-FEEDER-WIFI,hundefutter trockenfutter 15kg,31,39.27,EUR,0,N/A(0转化),精准否定,狗粮耗材词，与智能宠物自动喂食器硬件无关且高点击零转化
+EVAL-009,DE,CMP-DE-SP-PETFEEDER-MAN,B09P4433CC,CB-PET-FEEDER-WIFI,trinkbrunnen katze edelstahl,28,33.39,EUR,0,N/A(0转化),精准否定,宠物饮水机（trinkbrunnen），非干粮自动喂食器
+EVAL-010,DE,CMP-DE-SP-PETFEEDER-MAN,B09P4433CC,CB-PET-FEEDER-WIFI,nassfutter katze dose,25,28.34,EUR,0,N/A(0转化),精准否定,湿粮罐头词，本品仅支持3-12mm干粮不支持湿粮
+EVAL-011,JP,CMP-JP-SP-EARBUD-AUTO,B09X8899AA,CB-EARBUD-PRO-BLK,有線イヤホン 3.5mm,27,4253,JPY,0,N/A(0转化),精准否定,日本站3.5mm有线耳机词，与无线蓝牙耳机不符且高点击零转化
+EVAL-012,JP,CMP-JP-SP-EARBUD-AUTO,B09X8899AA,CB-EARBUD-PRO-BLK,補聴器 高齢者,31,5541,JPY,0,N/A(0转化),精准否定,日本站老人助听器品类词，非消费级耳机且涉及合规红线
+EVAL-013,US,CMP-US-SP-EARBUD-AUTO,B09X8899AA,CB-EARBUD-PRO-BLK,hearing aid for seniors rechargeable,30,43.63,USD,0,N/A(0转化),词组否定,医疗助听器品类词（hearing aid），与消费级蓝牙耳机完全无关且有合规风险
+EVAL-014,US,CMP-US-SP-EARBUD-AUTO,B09X8899AA,CB-EARBUD-PRO-BLK,bone conduction swimming headphones,29,39.12,USD,0,N/A(0转化),词组否定,骨传导水下游泳耳机，我方为入耳式IPX5防汗非IPX8游泳款
+EVAL-015,US,CMP-US-SP-MECHKB-BROAD,B09K7755BB,CB-KB-MECH-75,dell inspiron 15 replacement keyboard,31,46.15,USD,0,N/A(0转化),词组否定,笔记本电脑内置替换键盘（replacement keyboard），非外接机械键盘
+EVAL-016,DE,CMP-DE-SP-PETFEEDER-MAN,B09P4433CC,CB-PET-FEEDER-WIFI,katzenklo selbstreinigend,29,37.78,EUR,0,N/A(0转化),词组否定,自动猫砂盆品类词（katzenklo），与喂食器产品线不符
+EVAL-017,JP,CMP-JP-SP-EARBUD-AUTO,B09X8899AA,CB-EARBUD-PRO-BLK,骨伝導イヤホン 水泳,29,4826,JPY,0,N/A(0转化),词组否定,日本站骨传导游泳耳机词，不适配入耳式IPX5款式
+EVAL-018,US,CMP-US-SP-EARBUD-AUTO,B09X8899AA,CB-EARBUD-PRO-BLK,bluetooth earbuds,50,107.36,USD,5,39.05%,降价观察,高度相关泛词，已过归因期ACOS过高，需降低自动组竞价观察而非否定
+EVAL-019,US,CMP-US-SP-EARBUD-AUTO,B09X8899AA,CB-EARBUD-PRO-BLK,wireless earbuds,47,93.49,USD,4,42.50%,降价观察,核心大词但泛流量竞争激烈导致ACOS偏高，降价观察转化变化
+EVAL-020,US,CMP-US-SP-EARBUD-EXACT,B09X8899AA,CB-EARBUD-PRO-BLK,earbuds for gym running,30,50.11,USD,4,22.78%,降价观察,运动场景相关词，目前ACOS高于目标值，先小幅降价15%观察
+EVAL-021,US,CMP-US-SP-MECHKB-BROAD,B09K7755BB,CB-KB-MECH-75,gaming mechanical keyboard rgb,45,82.82,USD,2,46.02%,降价观察,强相关但泛流量点击单价高导致ACOS偏高，建议降价控制CPC
+EVAL-022,US,CMP-US-SP-MECHKB-BROAD,B09K7755BB,CB-KB-MECH-75,wireless mechanical keyboard,46,90.77,USD,3,33.62%,降价观察,核心大词但转化率偏低、ACOS超标，需降价观察而非否定
+EVAL-023,DE,CMP-DE-SP-PETFEEDER-MAN,B09P4433CC,CB-PET-FEEDER-WIFI,futterautomat katze,47,84.40,EUR,3,35.17%,降价观察,德国站核心大词但泛流量ACOS过高，需降低出价控制CPC
+EVAL-024,DE,CMP-DE-SP-PETFEEDER-MAN,B09P4433CC,CB-PET-FEEDER-WIFI,futterspender hund xxl 10l,31,46.91,EUR,0,N/A(0转化),降价观察,大型犬10L大容量词，我方为4L中小型宠适用款，先降价测试或视情况排除
+EVAL-025,JP,CMP-JP-SP-EARBUD-AUTO,B09X8899AA,CB-EARBUD-PRO-BLK,ワイヤレスイヤホン,46,11031,JPY,5,27.65%,降价观察,日本站无线耳机核心大词但ACOS过高，建议降价观察
+EVAL-026,US,CMP-US-SP-EARBUD-AUTO,B09X8899AA,CB-EARBUD-PRO-BLK,anc wireless earbuds waterproof,33,37.33,USD,9,7.54%,提词拓词,自动广告跑出的高转化低ACOS长尾词，建议提取至手动精准组并注意FBA低库存
+EVAL-027,US,CMP-US-SP-EARBUD-AUTO,B09X8899AA,CB-EARBUD-PRO-BLK,active noise cancelling earbuds small ears,29,33.01,USD,10,6.00%,提词拓词,精准匹配产品卖点的高转化场景长尾词，建议拉入手动精准投放
+EVAL-028,US,CMP-US-SP-EARBUD-AUTO,B09X8899AA,CB-EARBUD-PRO-BLK,b08compet01,28,29.84,USD,11,4.93%,提词拓词,关联竞品ASIN出单稳定且ACOS优秀，建议单独建ASIN定投组
+EVAL-029,US,CMP-US-SP-MECHKB-BROAD,B09K7755BB,CB-KB-MECH-75,hot swappable 75 keyboard mac windows,36,43.95,USD,8,6.10%,提词拓词,精准命中热插拔+75配列+双系统核心卖点，ACOS极低建议拓为精准词
+EVAL-030,US,CMP-US-SP-MECHKB-BROAD,B09K7755BB,CB-KB-MECH-75,b08compet02,32,35.75,USD,7,5.68%,提词拓词,竞品ASIN投放转化良好，建议拆出独立商品定投活动
+EVAL-031,DE,CMP-DE-SP-PETFEEDER-MAN,B09P4433CC,CB-PET-FEEDER-WIFI,automatischer futterspender katze kamera,62,70.04,EUR,22,3.98%,提词拓词,带高清摄像头核心卖点词，德国站转化率极高，建议精准加词
+EVAL-032,JP,CMP-JP-SP-EARBUD-AUTO,B09X8899AA,CB-EARBUD-PRO-BLK,ノイズキャンセリング ワイヤレスイヤホン 防水,32,4110,JPY,11,4.68%,提词拓词,日本站降噪防水长尾词，高转化低ACOS建议提词至手动精准
+EVAL-033,US,CMP-US-SP-EARBUD-EXACT,B09X8899AA,CB-EARBUD-PRO-BLK,noise cancelling earbuds for airplane,87,145.60,USD,31,8.54%,暂不处理,核心高转化出单词（已归因期ACOS健康，仅近48-72h未归因期显示0单，严禁误杀）
+EVAL-034,US,CMP-US-SP-EARBUD-EXACT,B09X8899AA,CB-EARBUD-PRO-BLK,soundwave anc earbuds,37,36.39,USD,18,3.68%,暂不处理,自家品牌防御词，ACOS极低且转化稳定，保持正常投放
+EVAL-035,US,CMP-US-SP-MECHKB-BROAD,B09K7755BB,CB-KB-MECH-75,tri mode mechanical keyboard 75,35,50.43,USD,12,4.67%,暂不处理,核心出单精准词（已归因期表现优秀，仅近48-72h未归因期显示0单，防误杀）
+EVAL-036,US,CMP-US-SP-MECHKB-BROAD,B09K7755BB,CB-KB-MECH-75,geekkey 75 keyboard,27,23.54,USD,11,2.38%,暂不处理,自家品牌词（GeekKey），高转化低ACOS正常保留
+EVAL-037,US,CMP-US-SP-EARBUD-AUTO,B09X8899AA,CB-EARBUD-PRO-BLK,matte black earbuds with usb c,2,2.30,USD,0,N/A(0转化),暂不处理,样本点击数不足（仅2~3次点击），未达最小决策阈值，继续积累数据
+EVAL-038,US,CMP-US-SP-EARBUD-AUTO,B09X8899AA,CB-EARBUD-PRO-BLK,commuter anc headphones in ear,3,3.45,USD,0,N/A(0转化),暂不处理,样本点击数不足（仅2~3次点击），未达最小决策阈值，继续积累数据
+EVAL-039,US,CMP-US-SP-EARBUD-AUTO,B09X8899AA,CB-EARBUD-PRO-BLK,anc earbuds 42db,2,2.30,USD,0,N/A(0转化),暂不处理,样本点击数不足（仅2~3次点击），未达最小决策阈值，继续积累数据
+EVAL-040,US,CMP-US-SP-MECHKB-BROAD,B09K7755BB,CB-KB-MECH-75,gasket mount keyboard white rgb,3,3.45,USD,0,N/A(0转化),暂不处理,样本点击数不足（仅2~3次点击），未达最小决策阈值，继续积累数据

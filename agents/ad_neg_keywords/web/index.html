@@ -1,0 +1,660 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>跨境 AI 工具箱 · 企业级亚马逊 PPC 搜索词巡检工作台</title>
+  <style>
+    :root { --bg:#f5f7fa; --surface:#fff; --border:#e5e7eb; --border-strong:#d0d5dd; --text:#1f2329; --text-secondary:#646a73; --text-muted:#8f959e; --primary:#3370ff; --primary-hover:#245bdb; --primary-soft:#eef4ff; --danger:#d92d20; --danger-soft:#fef3f2; --warning:#d25f00; --warning-soft:#fff7e6; --success:#008a20; --success-soft:#ecfdf3; --info:#1677ff; --info-soft:#e6f4ff; --radius:10px; --shadow:0 1px 3px rgba(15,23,42,.06); }
+    * { box-sizing:border-box; }
+    body { margin:0; font-family:"PingFang SC","Microsoft YaHei",-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif; background:var(--bg); color:var(--text); line-height:1.5; font-size:14px; display:flex; min-height:100vh; }
+    .sidebar { width:236px; background:#fff; border-right:1px solid var(--border); padding:20px 14px; display:flex; flex-direction:column; justify-content:space-between; flex-shrink:0; }
+    .brand { padding:4px 10px 16px; border-bottom:1px solid var(--border); margin-bottom:14px; }
+    .brand-title { font-size:16px; font-weight:700; display:flex; align-items:center; gap:8px; }
+    .brand-sub { font-size:12px; color:var(--text-secondary); margin-top:4px; }
+    .nav-group-label { font-size:11px; color:var(--text-muted); padding:6px 10px; font-weight:600; }
+    .nav-item { display:flex; align-items:center; justify-content:space-between; padding:9px 12px; border-radius:8px; font-size:13px; color:var(--text); margin-bottom:4px; cursor:pointer; user-select:none; }
+    .nav-item:hover { background:#f2f4f7; }
+    .nav-item.active { background:var(--primary-soft); color:var(--primary); font-weight:600; }
+    button.nav-item { width:100%; border:0; background:transparent; font-family:inherit; text-align:left; }
+    button.nav-item:hover { background:#f2f4f7; }
+    button.nav-item.active, .btn[aria-current="page"] { background:var(--primary-soft); color:var(--primary); }
+    .nav-item.planned { opacity:.55; cursor:default; }
+    .nav-badge { font-size:11px; padding:1px 6px; border-radius:999px; background:#f2f3f5; color:var(--text-secondary); }
+    .nav-badge.live { background:var(--primary-soft); color:var(--primary); }
+    .nav-item.active .nav-badge { background:#d6e4ff; color:var(--primary); }
+    .status-box { border-top:1px solid var(--border); padding-top:14px; font-size:12px; color:var(--text-secondary); display:flex; flex-direction:column; gap:6px; }
+    .status-row { display:flex; align-items:center; gap:6px; }
+    .dot { width:8px; height:8px; border-radius:50%; background:var(--text-muted); }
+    .dot.ok { background:var(--success); } .dot.err { background:var(--danger); }
+    .main { flex:1; padding:22px 26px 48px; max-width:1360px; width:100%; margin:0 auto; }
+    .page-header { display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:12px; margin-bottom:18px; }
+    .page-title { font-size:20px; font-weight:700; margin:0; }
+    .page-desc { font-size:13px; color:var(--text-secondary); margin-top:2px; }
+    .header-badges { display:flex; align-items:center; gap:8px; flex-wrap:wrap; }
+    .guard-pill { display:inline-flex; align-items:center; gap:6px; background:var(--success-soft); color:var(--success); border:1px solid #b7eb8f; padding:6px 12px; border-radius:999px; font-size:12px; font-weight:600; }
+    .promo-pill { display:none; background:var(--warning-soft); color:var(--warning); border:1px solid #ffd591; padding:6px 12px; border-radius:999px; font-size:12px; font-weight:600; }
+    .view-panel { display:none; } .view-panel.active { display:block; }
+    .card { background:var(--surface); border:1px solid var(--border); border-radius:var(--radius); box-shadow:var(--shadow); padding:16px 18px; margin-bottom:16px; }
+    .controls,.btn-group,.action-row,.modal-footer,.tabs { display:flex; flex-wrap:wrap; gap:10px; align-items:flex-end; }
+    .btn-group { margin-left:auto; gap:8px; align-items:center; }
+    .action-row { gap:6px; align-items:center; } .tabs { gap:6px; }
+    .field { display:flex; flex-direction:column; gap:5px; }
+    .field label { font-size:12px; color:var(--text-secondary); font-weight:600; }
+    select,input[type="text"],input[type="number"] { height:36px; padding:0 10px; border:1px solid var(--border-strong); border-radius:8px; font-size:13px; background:#fff; color:var(--text); }
+    .checkbox-field { display:inline-flex; align-items:center; gap:6px; height:36px; font-size:13px; cursor:pointer; user-select:none; }
+    .btn { height:36px; padding:0 14px; border-radius:8px; border:1px solid var(--border-strong); background:#fff; color:var(--text); font-size:13px; font-weight:600; cursor:pointer; display:inline-flex; align-items:center; gap:6px; }
+    .btn:hover:not(:disabled) { background:#f7f8fa; } .btn:disabled { opacity:.5; cursor:not-allowed; }
+    .btn[hidden] { display:none; }
+    .mobile-fba-link { display:none; text-decoration:none; }
+    .disclosure-title { cursor:pointer; font-weight:700; }
+    details[open] > .disclosure-title { margin-bottom:12px; }
+    .btn-primary { background:var(--primary); color:#fff; border-color:var(--primary); } .btn-primary:hover:not(:disabled) { background:var(--primary-hover); }
+    .btn-sm { height:28px; padding:0 10px; font-size:12px; border-radius:6px; }
+    .btn-approve { background:var(--success-soft); color:var(--success); border-color:#a6f4c5; }
+    .btn-reject { background:var(--danger-soft); color:var(--danger); border-color:#fecdca; }
+    .upload-zone { margin-top:14px; border:1.5px dashed var(--border-strong); border-radius:8px; padding:14px; text-align:center; background:#fafbfc; cursor:pointer; }
+    .upload-zone.dragover { border-color:var(--primary); background:var(--primary-soft); }
+    .alert-banner { display:none; padding:10px 14px; border-radius:8px; margin-bottom:14px; font-size:13px; background:var(--warning-soft); border:1px solid #ffd591; color:#ad4e00; }
+    .kpi-grid { display:grid; grid-template-columns:repeat(4,1fr); gap:12px; margin-bottom:16px; }
+    .form-grid { display:grid; grid-template-columns:repeat(3,1fr); gap:14px; }
+    @media (max-width:960px) { .sidebar{display:none;} .mobile-fba-link{display:inline-flex;} .kpi-grid,.form-grid{grid-template-columns:repeat(2,1fr);} .btn-group{margin-left:0;} }
+    .kpi-card { background:#fff; border:1px solid var(--border); border-radius:var(--radius); padding:14px 16px; box-shadow:var(--shadow); }
+    .kpi-label { font-size:12px; color:var(--text-secondary); }
+    .kpi-value { font-size:22px; font-weight:700; margin:4px 0; }
+    .kpi-meta { font-size:12px; color:var(--text-muted); }
+    .toolbar { display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:10px; margin-bottom:12px; }
+    .tab { padding:6px 12px; border-radius:999px; border:1px solid var(--border); background:#fff; color:var(--text-secondary); font-size:13px; cursor:pointer; font-weight:600; }
+    .tab.active { background:var(--primary); color:#fff; border-color:var(--primary); }
+    .table-wrap { overflow-x:auto; }
+    table { width:100%; border-collapse:collapse; font-size:13px; }
+    th { text-align:left; font-size:12px; color:var(--text-secondary); font-weight:600; padding:10px 12px; background:#f9fafb; border-bottom:1px solid var(--border); white-space:nowrap; }
+    td { padding:11px 12px; border-bottom:1px solid var(--border); vertical-align:top; }
+    tr:hover td { background:#fafbfc; }
+    .term-main { font-weight:700; } .term-zh { font-size:12px; color:var(--text-secondary); margin-top:2px; } .term-meta { font-size:11px; color:var(--text-muted); margin-top:3px; }
+    .tag { display:inline-block; padding:2px 8px; border-radius:999px; font-size:12px; font-weight:600; white-space:nowrap; }
+    .tag-red { background:var(--danger-soft); color:var(--danger); } .tag-orange { background:var(--warning-soft); color:var(--warning); }
+    .tag-green { background:var(--success-soft); color:var(--success); } .tag-blue { background:var(--info-soft); color:var(--info); } .tag-grey { background:#f2f3f5; color:var(--text-secondary); }
+    .empty-state { text-align:center; padding:32px 16px; color:var(--text-muted); }
+    .toast-container { position:fixed; top:18px; right:20px; z-index:9999; display:flex; flex-direction:column; gap:8px; }
+    .toast { background:#1f2329; color:#fff; padding:10px 14px; border-radius:8px; font-size:13px; box-shadow:0 8px 20px rgba(0,0,0,.16); max-width:380px; }
+    .toast.success{background:#008a20;} .toast.error{background:#cb272d;} .toast.warning{background:#d25f00;}
+    .modal-backdrop { position:fixed; inset:0; background:rgba(15,23,42,.45); display:none; align-items:center; justify-content:center; z-index:9000; }
+    .modal-backdrop.open { display:flex; }
+    .modal { background:#fff; border-radius:12px; padding:20px 22px; width:420px; max-width:92vw; box-shadow:0 12px 32px rgba(0,0,0,.18); }
+    .modal-title { font-size:16px; font-weight:700; margin-bottom:8px; } .modal-body { font-size:13px; color:var(--text-secondary); margin-bottom:18px; }
+  </style>
+</head>
+<body>
+  <aside class="sidebar">
+    <div>
+      <div class="brand">
+        <div class="brand-title">🧭 跨境 AI 工具箱</div>
+        <div class="brand-sub">企业级运营智能工作台</div>
+      </div>
+      <button type="button" id="sidebar-inspect" class="nav-item active" data-view="view-inspect" aria-current="page"><span>🔍 PPC 搜索词巡检</span><span class="nav-badge">已上线</span></button>
+      <div class="nav-group-label" style="margin-top:16px;">更多智能助手</div>
+      <div class="nav-item planned" aria-disabled="true"><span>📝 Listing 合规优化</span><span class="nav-badge">规划中</span></div>
+      <a class="nav-item" href="/fba-stock-alert" style="text-decoration:none;"><span>📦 FBA 断货预警</span><span class="nav-badge live">已上线</span></a>
+      <div class="nav-item planned" aria-disabled="true"><span>💬 买家售后助手</span><span class="nav-badge">规划中</span></div>
+    </div>
+    <div class="status-box">
+      <div class="field" style="display:none;">
+        <label for="role-select">当前身份角色（RBAC）</label>
+        <select id="role-select" style="height:30px;font-size:12px;">
+          <option value="operator">普通运营（标准审批）</option>
+          <option value="manager" selected>广告组长（可改阈值/二级审批）</option>
+          <option value="admin">系统管理员（全权限）</option>
+        </select>
+      </div>
+      <div class="status-row"><span id="health-dot" class="dot"></span><span id="health-text">正在检测内核服务...</span></div>
+      <div>写保护：<strong style="color:#008a20;">草稿预览模式 (DRY-RUN)</strong></div>
+    </div>
+  </aside>
+
+  <main class="main">
+    <div class="page-header">
+      <div>
+        <h1 class="page-title">亚马逊 PPC 搜索词智能巡检与审批工作台</h1>
+        <div class="page-desc">确定性计算（精确剔除近 72 小时未归因数据） + AI 语义诊断 + 一键审批留痕</div>
+      </div>
+      <div class="header-badges">
+        <a class="btn mobile-fba-link" href="/fba-stock-alert">FBA 断货预警</a>
+        <div id="promo-pill" class="promo-pill">🔥 大促保护模式已开启</div>
+        <div class="guard-pill">🛡️ 安全护栏已开启 · 默认仅模拟执行</div>
+        <button type="button" class="btn" data-view="view-inspect" aria-current="page">巡检</button>
+        <button type="button" class="btn" data-view="view-roi">复盘</button>
+        <button type="button" class="btn" data-view="view-settings">设置</button>
+      </div>
+    </div>
+
+    <div id="view-inspect" class="view-panel active" tabindex="-1" aria-label="PPC 搜索词巡检">
+      <section class="card">
+        <div class="controls">
+          <div class="field"><label for="site-select">目标站点</label>
+            <select id="site-select" style="width:164px;"><option value="US">美国站（美元 USD）</option><option value="DE">德国站（欧元 EUR）</option><option value="JP">日本站（日元 JPY）</option></select>
+          </div>
+          <div class="field"><label for="source-select">数据来源</label>
+            <select id="source-select" style="width:216px;"><option value="live">实时拉取 ERP 数据</option><option value="mock">演示样本数据（离线演练）</option><option value="upload">上传离线报表（CSV / Excel）</option></select>
+          </div>
+          <label class="checkbox-field"><input id="use-llm-checkbox" type="checkbox" checked /><span>启用 AI 智能语义诊断</span></label>
+          <div class="btn-group">
+            <button id="btn-run" class="btn btn-primary">▶ 开始巡检</button>
+            <button id="btn-export" class="btn" disabled>📥 导出 Bulk 草稿表</button>
+            <button id="btn-push-feishu" class="btn" disabled>📨 推送飞书群卡片</button>
+            <button id="btn-push-all-feishu" class="btn">🗂️ 推送全站点折叠卡片</button>
+          </div>
+        </div>
+        <div id="upload-zone" class="upload-zone" style="display:none;">
+          <input id="file-input" type="file" accept=".csv,.xlsx" style="display:none;" />
+          <div id="upload-label" style="font-weight:600;color:var(--primary);">点击选择或拖拽亚马逊后台搜索词报告到此处（.csv / .xlsx）</div>
+          <div style="font-size:12px;color:var(--text-secondary);margin-top:4px;">自动适配美/德/日多编码与欧站小数逗号</div>
+        </div>
+      </section>
+      <div id="inventory-banner" class="alert-banner"></div>
+      <div id="degraded-banner" class="alert-banner" style="background:#fff1f0;border-color:#ffccc7;color:#cf1322;"></div>
+      <section class="kpi-grid">
+        <div class="kpi-card"><div class="kpi-label">已归因总花费</div><div class="kpi-value" id="kpi-spend">--</div><div class="kpi-meta" id="kpi-cutoff">等待执行巡检</div></div>
+        <div class="kpi-card"><div class="kpi-label">已归因总订单 / 整体 ACOS</div><div class="kpi-value" id="kpi-orders">--</div><div class="kpi-meta" id="kpi-acos">精确剔除未归因延迟数据</div></div>
+        <div class="kpi-card"><div class="kpi-label">🔴 高危建议否词</div><div class="kpi-value" id="kpi-neg" style="color:var(--danger);">--</div><div class="kpi-meta" id="kpi-neg-spend">待运营审批确认</div></div>
+        <div class="kpi-card"><div class="kpi-label">🟡 降价观察 / 🟢 提词拓词</div><div class="kpi-value" id="kpi-bid-harv">--</div><div class="kpi-meta" id="kpi-llm-mode">AI 语义诊断就绪</div></div>
+      </section>
+      <section class="card">
+        <div class="toolbar">
+          <div class="tabs" id="tabs">
+            <button class="tab active" data-tab="neg">🔴 建议否词 (<span id="cnt-neg">0</span>)</button>
+            <button class="tab" data-tab="bid">🟡 降价观察 (<span id="cnt-bid">0</span>)</button>
+            <button class="tab" data-tab="harv">🟢 提词拓词 (<span id="cnt-harv">0</span>)</button>
+            <button class="tab" data-tab="ngram">🧬 N-gram 词根出血 (<span id="cnt-ngram">0</span>)</button>
+            <button class="tab" data-tab="hold">🛡️ 保护与暂不处理 (<span id="cnt-hold">0</span>)</button>
+            <button class="tab" data-tab="all">全部 (<span id="cnt-all">0</span>)</button>
+          </div>
+          <input id="search-filter" type="text" placeholder="搜索关键词 / ASIN / 诊断原因..." style="width:240px;" />
+        </div>
+        <div id="decision-table-wrap" class="table-wrap">
+          <table>
+            <thead><tr><th style="width:24%;">搜索词 &amp; 简体直译</th><th style="width:14%;">ASIN / 活动</th><th style="width:18%;">已归因指标</th><th style="width:10%;">建议动作</th><th style="width:16%;">AI 诊断原因</th><th style="width:18%;">审批操作</th></tr></thead>
+            <tbody id="decision-tbody"><tr><td colspan="6" class="empty-state">请点击右上角 <strong>「▶ 开始巡检」</strong> 获取今日广告搜索词诊断建议。</td></tr></tbody>
+          </table>
+        </div>
+        <div id="ngram-table-wrap" class="table-wrap" style="display:none;">
+          <table>
+            <thead><tr><th>问题词根</th><th>粒度</th><th>零单搜索词数</th><th>累计点击</th><th>累计浪费花费</th><th>代表词示例</th><th>建议动作</th></tr></thead>
+            <tbody id="ngram-tbody"><tr><td colspan="7" class="empty-state">暂无 N-gram 词根浪费预警</td></tr></tbody>
+          </table>
+        </div>
+        <details id="approval-whitelist" style="margin-top:14px;">
+          <summary class="disclosure-title">审批白名单</summary>
+          <p>驳回建议时，该搜索词会加入白名单，在冷却期内跳过重复建议。</p>
+          <div class="table-wrap">
+            <table>
+              <thead><tr><th>ID</th><th>站点</th><th>搜索词</th><th>驳回原因</th><th>操作人</th><th>冷却到期时间</th><th>操作</th></tr></thead>
+              <tbody id="whitelist-tbody"><tr><td colspan="7" class="empty-state">正在加载白名单…</td></tr></tbody>
+            </table>
+          </div>
+        </details>
+      </section>
+      <section class="card">
+        <div class="toolbar" style="margin-bottom:8px;"><div style="font-weight:700;font-size:15px;">📜 最近审批操作留痕（支持一键撤销回滚）</div><button id="btn-refresh-logs" class="btn btn-sm">🔄 刷新留痕</button></div>
+        <div class="table-wrap">
+          <table>
+            <thead><tr><th>ID</th><th>操作时间</th><th>操作人</th><th>审批结果</th><th>搜索词</th><th>广告活动</th><th>状态 / 回滚</th></tr></thead>
+            <tbody id="logs-tbody"><tr><td colspan="7" class="empty-state">暂无审批记录</td></tr></tbody>
+          </table>
+        </div>
+      </section>
+    </div>
+
+    <div id="view-settings" class="view-panel" tabindex="-1" aria-label="设置">
+      <section class="card">
+        <div class="toolbar">
+          <div><h2 style="font-size:16px;margin:0;">巡检设置</h2><div style="font-size:12px;color:var(--text-secondary);">广告组长或管理员可保存配置，下次巡检生效。</div></div>
+          <button id="btn-save-strategy" class="btn btn-primary">💾 保存策略配置</button>
+        </div>
+        <div class="form-grid" style="margin-top:12px;">
+          <div class="field"><label class="checkbox-field"><input id="cfg-promo" type="checkbox" /><span><strong>🔥 开启大促保护模式</strong>（自动拉长归因至5天、点击门槛提至20）</span></label></div>
+          <div class="field"><label class="checkbox-field"><input id="cfg-inv-guard" type="checkbox" checked /><span><strong>📦 开启 FBA 低库存防断货拦截</strong>（缺货时暂停提词放量）</span></label></div>
+          <div class="field"><label for="cfg-delay">归因延迟剔除天数</label><input id="cfg-delay" type="number" min="1" max="14" value="3" /></div>
+          <div class="field"><label for="cfg-min-clicks">最小决策点击门槛</label><input id="cfg-min-clicks" type="number" min="1" max="100" value="10" /></div>
+          <div class="field"><label for="cfg-harvest-orders">拓词最小订单数</label><input id="cfg-harvest-orders" type="number" min="1" max="50" value="3" /></div>
+          <div class="field"><label for="cfg-harvest-acos">拓词最高 ACOS（%）</label><input id="cfg-harvest-acos" type="text" value="15.00" /></div>
+          <div class="field"><label for="cfg-bid-ratio">降价观察触发比例（相对目标ACOS）</label><input id="cfg-bid-ratio" type="text" value="0.85" /></div>
+          <div class="field"><label for="cfg-cooldown">驳回白名单冷却天数</label><input id="cfg-cooldown" type="number" min="1" max="90" value="14" /></div>
+        </div>
+      </section>
+      <details id="admin-settings" class="card">
+        <summary class="disclosure-title">管理员设置</summary>
+        <div class="toolbar">
+          <div><div style="font-weight:700;font-size:16px;">👥 多店铺 / 站点分群路由与 @负责人配置（需组长/管理员权限）</div><div style="font-size:12px;color:var(--text-secondary);">不同站点或 ASIN 的巡检日报可自动路由到指定飞书群并 @对应运营负责人</div></div>
+          <div id="sso-status-pill" class="tag tag-blue">飞书企业免登检测中...</div>
+        </div>
+        <div class="controls" style="margin-top:10px;">
+          <div class="field"><label for="rt-site">站点</label><select id="rt-site"><option value="US">US 美国站</option><option value="DE">DE 德国站</option><option value="JP">JP 日本站</option></select></div>
+          <div class="field"><label for="rt-scope">匹配范围（* 表示整站，或填 ASIN）</label><input id="rt-scope" type="text" value="*" style="width:160px;" /></div>
+          <div class="field"><label for="rt-owner">负责运营姓名</label><input id="rt-owner" type="text" placeholder="如：张三" style="width:120px;" /></div>
+          <div class="field"><label for="rt-openid">飞书 OpenID（选填，用于 @提醒）</label><input id="rt-openid" type="text" placeholder="ou_xxx" style="width:150px;" /></div>
+          <div class="field"><label for="rt-chatid">目标飞书群 Chat ID</label><input id="rt-chatid" type="text" placeholder="oc_xxx" style="width:200px;" /></div>
+          <button id="btn-save-routing" class="btn btn-primary">➕ 保存路由规则</button>
+        </div>
+        <div class="table-wrap" style="margin-top:16px;">
+          <table>
+            <thead><tr><th>站点</th><th>匹配范围 (ASIN / *)</th><th>负责人</th><th>飞书 OpenID</th><th>目标飞书群 Chat ID</th><th>更新时间</th></tr></thead>
+            <tbody id="routing-tbody"><tr><td colspan="6" class="empty-state">未配置自定义路由，当前默认使用 .env 全局测试群</td></tr></tbody>
+          </table>
+        </div>
+      </details>
+    </div>
+
+    <div id="view-roi" class="view-panel" tabindex="-1" aria-label="巡检复盘">
+      <div class="toolbar" style="margin-bottom:12px;">
+        <h2 style="font-size:16px;margin:0;">巡检复盘</h2>
+        <div class="action-row"><button id="btn-export-badcases" class="btn btn-sm">导出 Bad Case 至评测集</button><button id="btn-refresh-roi" class="btn btn-sm">刷新看板</button></div>
+      </div>
+      <section class="kpi-grid">
+        <div class="kpi-card"><div class="kpi-label">7 天预估拦截无效花费</div><div class="kpi-value" id="roi-saved-7d" style="color:var(--success);font-size:18px;">--</div><div class="kpi-meta">按币种展示</div></div>
+        <div class="kpi-card"><div class="kpi-label">14 天预估拦截无效花费</div><div class="kpi-value" id="roi-saved-14d" style="color:var(--success);font-size:18px;">--</div><div class="kpi-meta">剔除已撤销记录</div></div>
+        <div class="kpi-card"><div class="kpi-label">累计审批</div><div class="kpi-value" id="roi-counts" style="font-size:18px;">--</div></div>
+        <div class="kpi-card"><div class="kpi-label">驳回数 / 已撤销数</div><div class="kpi-value" id="roi-reject-rb">--</div></div>
+      </section>
+    </div>
+  </main>
+
+  <div id="feishu-modal" class="modal-backdrop">
+    <div class="modal">
+      <div class="modal-title">确认推送飞书群审批卡片？</div>
+      <div class="modal-body" id="feishu-modal-text">即将发送可交互审批卡片至目标飞书群。</div>
+      <div class="modal-footer"><button id="modal-cancel" class="btn">取消</button><button id="modal-confirm" class="btn btn-primary">确认发送</button></div>
+    </div>
+  </div>
+  <div id="toast-container" class="toast-container"></div>
+
+  <script>
+    const state = { report: null, activeTab: "neg", selectedFile: null, handledItems: {} };
+    const API = "/api/v1/ad-neg-keywords";
+    const $ = (id) => document.getElementById(id);
+    const esc = (s) => String(s ?? "").replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;").replace(/"/g,"&quot;");
+    const currentRole = () => $("role-select").value || "operator";
+    const currentOp = () => "网页端运营";
+
+    function showToast(msg, type = "info") {
+      const el = document.createElement("div");
+      el.className = `toast ${type}`;
+      el.textContent = msg;
+      $("toast-container").appendChild(el);
+      setTimeout(() => el.remove(), 3800);
+    }
+
+    const SESSION_KEY = "ppc_session_token";
+    const getSessionToken = () => localStorage.getItem(SESSION_KEY) || "";
+
+    async function apiJson(path, opts = {}) {
+      const target = (path === "/health" || path.startsWith(API) || path.startsWith("http"))
+        ? path
+        : `${API}${path.startsWith("/") ? path : `/${path}`}`;
+      const headers = new Headers(opts.headers || {});
+      const tok = getSessionToken();
+      if (tok && !headers.has("X-Session-Token")) headers.set("X-Session-Token", tok);
+      if (!headers.has("X-Operator-Role")) headers.set("X-Operator-Role", currentRole());
+      const res = await fetch(target, { ...opts, headers });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(data.detail || `请求失败 (${res.status})`);
+      return data;
+    }
+
+    async function handleFeishuSsoCallback() {
+      const params = new URLSearchParams(location.search);
+      const code = params.get("code");
+      if (!code) return;
+      try {
+        const res = await apiJson(`/auth/feishu/callback?code=${encodeURIComponent(code)}`);
+        if (res.session_token) {
+          localStorage.setItem(SESSION_KEY, res.session_token);
+          showToast(`飞书免登成功：${res.user_name} (${res.role})`, "success");
+        }
+      } catch (err) {
+        showToast(err.message || "飞书免登失败", "error");
+      } finally {
+        params.delete("code"); params.delete("state");
+        const q = params.toString();
+        history.replaceState({}, "", `${location.pathname}${q ? `?${q}` : ""}`);
+      }
+    }
+
+    async function checkHealth() {
+      try {
+        await apiJson("/health");
+        $("health-dot").className = "dot ok";
+        $("health-text").textContent = "内核服务在线";
+      } catch {
+        $("health-dot").className = "dot err";
+        $("health-text").textContent = "内核服务离线";
+      }
+    }
+
+    async function loadStrategy() {
+      try {
+        const c = await apiJson("/enterprise/strategy");
+        $("cfg-promo").checked = !!c.promo_mode_enabled;
+        $("cfg-inv-guard").checked = !!c.low_inventory_guard_enabled;
+        $("cfg-delay").value = c.attribution_delay_days;
+        $("cfg-min-clicks").value = c.min_clicks;
+        $("cfg-harvest-orders").value = c.min_harvest_orders;
+        $("cfg-harvest-acos").value = c.harvest_max_acos_pct;
+        $("cfg-bid-ratio").value = c.bid_down_warning_ratio;
+        $("cfg-cooldown").value = c.whitelist_cooldown_days;
+        $("promo-pill").style.display = c.promo_mode_enabled ? "inline-block" : "none";
+      } catch {}
+    }
+
+    async function loadRecentLogs() {
+      try {
+        const data = await apiJson("/decisions/recent?limit=15");
+        const items = data.items || [];
+        const actLabel = { approve:"✅ 确认否词", approve_bid_down:"✅ 确认降价", approve_harvest:"✅ 确认提词", reject:"❌ 已驳回", skip:"⏭ 已跳过", rollback:"↩️ 已撤销" };
+        $("logs-tbody").innerHTML = !items.length
+          ? '<tr><td colspan="7" class="empty-state">暂无审批记录</td></tr>'
+          : items.map((it) => `<tr><td>#${it.id}</td><td>${esc((it.timestamp||"").replace("T"," ").slice(0,19))}</td><td>${esc(it.operator||"运营")}</td><td>${actLabel[it.action]||esc(it.action)}</td><td><strong>${esc(it.search_term)}</strong></td><td>${esc(it.campaign_id||"-")}</td><td>${it.action==="rollback"?'<span class="tag tag-grey">撤销留痕</span>':(it.rolled_back?'<span class="tag tag-orange">已撤销</span>':`<button class="btn btn-sm" data-rb="${it.id}">↩️ 一键撤销</button>`)}</td></tr>`).join("");
+      } catch {}
+    }
+
+    async function loadRoi() {
+      try {
+        const roi = await apiJson("/enterprise/roi");
+        const byCur = Object.values(roi.by_currency || {});
+        const fmtCur = (k) => !byCur.length ? "0.00" : byCur.map((c) => `<div>${esc(c[`total_${k}`])} ${esc(c.currency)} <span style="font-size:11px;color:var(--text-secondary);">(模拟 ${esc(c[`simulated_approved_${k}`])} / 实执行 ${esc(c[`live_executed_${k}`])})</span></div>`).join("");
+        $("roi-saved-7d").innerHTML = fmtCur("7d");
+        $("roi-saved-14d").innerHTML = fmtCur("14d");
+        $("roi-counts").textContent = `${roi.approved_count ?? 0} / 模拟 ${roi.simulated_approved_count ?? 0} · 实执行 ${roi.live_executed_count ?? 0}`;
+        $("roi-reject-rb").textContent = `${roi.rejected_count} / ${roi.rolled_back_count}`;
+      } catch (err) { showToast(err.message || "加载复盘数据失败", "error"); }
+    }
+
+    async function loadWhitelist() {
+      try {
+        const wl = await apiJson("/enterprise/whitelist");
+        $("whitelist-tbody").innerHTML = !wl.items.length
+          ? '<tr><td colspan="7" class="empty-state">暂无活跃白名单保护词</td></tr>'
+          : wl.items.map((w) => `<tr><td>#${w.id}</td><td>${esc(w.site)}</td><td><strong>${esc(w.search_term)}</strong></td><td>${esc(w.reason||"-")}</td><td>${esc(w.operator_name)}</td><td>${esc((w.expires_at||"").slice(0,10))}</td><td><button class="btn btn-sm btn-reject" data-wl-del="${w.id}">移除</button></td></tr>`).join("");
+      } catch (err) {
+        $("whitelist-tbody").innerHTML = '<tr><td colspan="7" class="empty-state">加载失败，请收起后重新展开。</td></tr>';
+        showToast(err.message || "加载白名单失败", "error");
+      }
+    }
+
+    async function loadRoutingAndSso() {
+      try {
+        const [rt, sso, me] = await Promise.all([
+          apiJson("/enterprise/routing"),
+          apiJson(`/auth/feishu/sso-url?redirect_uri=${encodeURIComponent(`${location.origin}/`)}`),
+          apiJson("/auth/me", { headers: { "X-Operator-Role": currentRole() } }).catch(() => null),
+        ]);
+        const meStr = me ? ` · 当前身份：${esc(me.user_name)}(${esc(me.role)})` : "";
+        $("sso-status-pill").innerHTML = (sso.configured && sso.oauth_url)
+          ? `飞书免登已绑定 (${esc(sso.app_id)})${meStr} · <a href="${esc(sso.oauth_url)}" target="_blank" style="color:inherit;text-decoration:underline;">立即飞书登录</a>`
+          : `飞书免登未绑定 AppID${meStr}`;
+        $("routing-tbody").innerHTML = !rt.items.length
+          ? '<tr><td colspan="6" class="empty-state">未配置自定义路由，当前默认使用 .env 全局测试群</td></tr>'
+          : rt.items.map((r) => `<tr><td><strong>${esc(r.site)}</strong></td><td>${esc(r.scope_key)}</td><td>${esc(r.owner_name)}</td><td>${esc(r.owner_open_id||"-")}</td><td>${esc(r.feishu_chat_id)}</td><td>${esc((r.updated_at||"").replace("T"," ").slice(0,19))}</td></tr>`).join("");
+      } catch {}
+    }
+
+    function renderSummary() {
+      const rep = state.report;
+      if (!rep) return;
+      const s = rep.summary, all = rep.decisions || [];
+      const cnt = (fn) => all.filter(fn).length;
+      const nNeg = cnt((d) => d.decision==="精准否定"||d.decision==="词组否定");
+      const nBid = cnt((d) => d.decision==="降价观察"), nHarv = cnt((d) => d.decision==="提词拓词"), nHold = cnt((d) => d.decision==="暂不处理");
+      $("kpi-spend").textContent = `${s.total_settled_spend} ${s.currency}`;
+      $("kpi-cutoff").textContent = `归因截止 ${s.attribution_cutoff_date}（已剔除 ${s.excluded_unsettled_row_count} 行未归因）`;
+      $("kpi-orders").textContent = `${s.total_settled_orders} 单 · ${s.overall_acos_pct ?? "暂无"}${s.overall_acos_pct!=null?"%":""}`;
+      $("kpi-acos").textContent = `数据编码：${s.encoding_used} · 共 ${s.unique_term_count} 个搜索词`;
+      $("kpi-neg").textContent = `${nNeg} 条`;
+      $("kpi-neg-spend").textContent = "需运营审批止损";
+      $("kpi-bid-harv").textContent = `${nBid} 条 / ${nHarv} 条`;
+      $("kpi-llm-mode").textContent = s.llm_mode === "primary_llm" ? "AI 语义诊断（主模型）" : `规则兜底 (${s.llm_mode})`;
+      $("promo-pill").style.display = rep.promo_mode_active ? "inline-block" : "none";
+      const alerts = rep.inventory_alerts || [], deg = rep.degraded_warnings || [];
+      $("inventory-banner").style.display = alerts.length ? "block" : "none";
+      $("inventory-banner").innerHTML = alerts.length ? "<strong>⚠️ FBA 低库存联动预警：</strong>" + alerts.map((a) => `${esc(a.asin)}（${esc(a.warning)}）`).join("；") : "";
+      $("degraded-banner").style.display = deg.length ? "block" : "none";
+      $("degraded-banner").innerHTML = deg.length ? "<strong>🚨 系统降级告警：</strong>" + deg.map(esc).join("；") : "";
+      $("cnt-neg").textContent = nNeg; $("cnt-bid").textContent = nBid; $("cnt-harv").textContent = nHarv;
+      $("cnt-ngram").textContent = (rep.ngram_findings||[]).length; $("cnt-hold").textContent = nHold; $("cnt-all").textContent = all.length;
+      $("btn-export").disabled = !(rep.bulk_drafts && rep.bulk_drafts.length);
+      $("btn-push-feishu").disabled = false;
+    }
+
+    function renderTable() {
+      const isNg = state.activeTab === "ngram";
+      $("decision-table-wrap").style.display = isNg ? "none" : "block";
+      $("ngram-table-wrap").style.display = isNg ? "block" : "none";
+      if (isNg) {
+        const ngs = (state.report && state.report.ngram_findings) || [];
+        $("ngram-tbody").innerHTML = !ngs.length
+          ? '<tr><td colspan="7" class="empty-state">暂无 N-gram 词根浪费预警</td></tr>'
+          : ngs.map((g) => `<tr><td><strong>${esc(g.ngram)}</strong></td><td>${g.n}-gram</td><td>${g.zero_order_term_count} 个</td><td>${g.total_clicks}</td><td><strong>${esc(g.total_spend)} ${esc(g.currency)}</strong></td><td>${(g.sample_terms||[]).map(esc).join("<br>")}</td><td><span class="tag tag-red">${esc(g.suggested_action)}</span></td></tr>`).join("");
+        return;
+      }
+      const tbody = $("decision-tbody");
+      if (!state.report) { tbody.innerHTML = '<tr><td colspan="6" class="empty-state">请先点击「开始巡检」获取分析结果。</td></tr>'; return; }
+      const q = ($("search-filter").value || "").trim().toLowerCase();
+      const tabMatch = { neg:(d)=>d.decision==="精准否定"||d.decision==="词组否定", bid:(d)=>d.decision==="降价观察", harv:(d)=>d.decision==="提词拓词", hold:(d)=>d.decision==="暂不处理", all:()=>true }[state.activeTab] || (()=>true);
+      const rows = (state.report.decisions || []).filter(tabMatch).filter((d) => !q || [d.customer_search_term, d.search_term_zh_translation, d.asin, d.reason].some((v) => (v||"").toLowerCase().includes(q)));
+      if (!rows.length) { tbody.innerHTML = '<tr><td colspan="6" class="empty-state">当前分类下暂无符合条件的搜索词。</td></tr>'; return; }
+
+      const cnts = { neg:0, bid:0, harv:0 }, idMap = {};
+      (state.report.decisions || []).forEach((d) => {
+        const k = `${d.campaign_name}::${d.customer_search_term}`;
+        if (d.decision==="精准否定"||d.decision==="词组否定") idMap[k] = `neg_${String(++cnts.neg).padStart(2,"0")}`;
+        else if (d.decision==="降价观察") idMap[k] = `bid_${String(++cnts.bid).padStart(2,"0")}`;
+        else if (d.decision==="提词拓词") idMap[k] = `harv_${String(++cnts.harv).padStart(2,"0")}`;
+      });
+      const tagCls = { "精准否定":"tag-red", "词组否定":"tag-red", "降价观察":"tag-orange", "提词拓词":"tag-green" };
+
+      tbody.innerHTML = rows.map((d, i) => {
+        const itemId = idMap[`${d.campaign_name}::${d.customer_search_term}`] || `row_${i+1}`;
+        const isNeg = d.decision==="精准否定"||d.decision==="词组否定", isBid = d.decision==="降价观察", isHarv = d.decision==="提词拓词";
+        let opHtml = `<span style="color:var(--text-muted);font-size:12px;">${esc(d.suggested_action||"无需审批")}</span>`;
+        if (isNeg || isBid || isHarv) {
+          const h = state.handledItems[itemId];
+          if (h) {
+            opHtml = `<span class="tag ${h.action==="reject"?"tag-red":(h.action==="skip"?"tag-grey":"tag-green")}">${h.action==="reject"?"已驳回并保护":(h.action==="skip"?"⏭ 已跳过":"✅ 已确认（草稿）")} · ${esc(h.handled_at)}</span>`;
+          } else {
+            const act = isNeg ? "approve" : (isBid ? "approve_bid_down" : "approve_harvest");
+            const lbl = isNeg ? "✅ 确认否词" : (isBid ? "✅ 确认降价" : "✅ 确认提词");
+            const mt = d.decision === "词组否定" ? "NEGATIVE_PHRASE" : "NEGATIVE_EXACT";
+            const attrs = `data-item="${esc(itemId)}" data-term="${esc(d.customer_search_term)}" data-mt="${mt}" data-cmp="${esc(d.campaign_name)}" data-asin="${esc(d.asin||"")}" data-spend="${esc(d.spend)}" data-cur="${esc(d.currency)}" data-tgt="${esc(d.target_id||"")}" data-orders="${esc(d.orders_7d??0)}" data-share="${esc(d.spend_share_pct??"0")}" data-bid-pct="${esc(d.suggested_bid_change_pct??"0")}" data-inv="${esc(d.inventory_warning||"")}" data-old-bid="${esc(d.current_bid??"")}" data-new-bid="${esc(d.proposed_bid??"")}"`;
+            opHtml = `<div class="action-row"><button class="btn btn-sm btn-approve" data-act="${act}" ${attrs}>${lbl}</button><button class="btn btn-sm btn-reject" data-act="reject" ${attrs}>驳回并保护</button><button class="btn btn-sm" data-act="skip" ${attrs}>⏭ 跳过</button></div>`;
+          }
+        }
+        return `<tr>
+          <td><div class="term-main">${esc(d.customer_search_term)}</div>${d.search_term_zh_translation?`<div class="term-zh">直译：${esc(d.search_term_zh_translation)}</div>`:""}${d.attribution_trap_warning?'<div><span class="tag tag-blue">🛡️ 近72h归因保护</span></div>':""}${d.inventory_warning?`<div><span class="tag tag-orange">⚠️ ${esc(d.inventory_warning)}</span></div>`:""}</td>
+          <td><div><strong>${esc(d.asin||"-")}</strong></div><div class="term-meta">${esc(d.campaign_name)}</div></td>
+          <td><div>花费 <strong>${esc(d.spend)} ${esc(d.currency)}</strong></div><div class="term-meta">点击 ${d.clicks} · 订单 ${d.orders_7d} · ACOS ${d.acos_pct!=null?`${d.acos_pct}%`:"0单"}</div>${d.current_bid?`<div class="term-meta">当前出价 ${d.current_bid} → 建议 ${d.proposed_bid||"-"}</div>`:""}</td>
+          <td><span class="tag ${tagCls[d.decision]||"tag-grey"}">${esc(d.decision)}</span></td>
+          <td>${esc(d.reason)}</td><td>${opHtml}</td></tr>`;
+      }).join("");
+    }
+
+    async function runInspection(pushFeishu = false) {
+      const site = $("site-select").value, source = $("source-select").value, useLlm = $("use-llm-checkbox").checked;
+      const btn = $("btn-run");
+      btn.disabled = true; btn.textContent = "⏳ 正在巡检分析...";
+      try {
+        if (source === "upload") {
+          if (!state.selectedFile) { showToast("请先选择或拖拽搜索词报表文件", "warning"); return; }
+          const fd = new FormData();
+          fd.append("file", state.selectedFile); fd.append("site", site); fd.append("use_llm", String(useLlm));
+          fd.append("push_feishu", String(pushFeishu)); fd.append("dry_run", pushFeishu ? "false" : "true");
+          state.report = await apiJson("/inspect/upload", { method: "POST", body: fd });
+        } else {
+          state.report = await apiJson("/inspect/erp", {
+            method: "POST", headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ site, erp_mode: source, use_llm: useLlm, push_feishu: pushFeishu, dry_run: !pushFeishu }),
+          });
+        }
+        state.handledItems = {};
+        renderSummary(); renderTable();
+        showToast(pushFeishu ? `已完成【${site}站】巡检并推送飞书卡片！` : `已完成【${site}站】巡检分析！`, "success");
+      } catch (err) { showToast(err.message || "巡检失败", "error"); }
+      finally { btn.disabled = false; btn.textContent = "▶ 开始巡检"; }
+    }
+
+    $("decision-tbody").addEventListener("click", async (e) => {
+      const btn = e.target.closest("button[data-act]");
+      if (!btn) return;
+      try {
+        const d = btn.dataset;
+        const data = await apiJson("/decisions/action", {
+          method: "POST", headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            action: d.act, card_id: (state.report?.summary?.card_id) || "", item_id: d.item, search_term: d.term,
+            match_type: d.mt, campaign_id: d.cmp, target_id: d.tgt, asin: d.asin, spend_7d: d.spend,
+            orders_7d: +(d.orders || 0), spend_share_pct: d.share || "0", bid_change_pct: d.bidPct || "0",
+            inventory_warning: d.inv || "", old_bid: d.oldBid || "", new_bid: d.newBid || "",
+            currency: d.cur, site: state.report?.summary?.site || $("site-select").value,
+            store_id: state.report?.summary?.store_id || "default", operator_name: currentOp(), operator_role: currentRole(), dry_run: true,
+          }),
+        });
+        state.handledItems[d.item] = { action: d.act, handled_at: data.handled_at };
+        renderTable(); loadRecentLogs();
+        if (d.act === "reject" && $("approval-whitelist").open) loadWhitelist();
+        showToast(data.toast_content, data.toast_type || "success");
+      } catch (err) { showToast(err.message || "审批接口调用失败", "error"); }
+    });
+
+    $("logs-tbody").addEventListener("click", async (e) => {
+      const btn = e.target.closest("button[data-rb]");
+      if (!btn) return;
+      try {
+        const res = await apiJson(`/decisions/${btn.dataset.rb}/rollback?operator_name=${encodeURIComponent(currentOp())}&dry_run=true`, { method: "POST" });
+        showToast(res.message, "success"); loadRecentLogs();
+      } catch (err) { showToast(err.message || "撤销失败", "error"); }
+    });
+
+    $("whitelist-tbody").addEventListener("click", async (e) => {
+      const btn = e.target.closest("button[data-wl-del]");
+      if (!btn) return;
+      try { await apiJson(`/enterprise/whitelist/${btn.dataset.wlDel}`, { method: "DELETE" }); showToast("已从白名单移除", "success"); loadWhitelist(); }
+      catch (err) { showToast(err.message, "error"); }
+    });
+
+    $("btn-export").addEventListener("click", async () => {
+      if (!state.report?.bulk_drafts) return;
+      const s = state.report.summary || {};
+      try {
+        const expHeaders = { "Content-Type": "application/json", "X-Operator-Role": currentRole() };
+        if (getSessionToken()) expHeaders["X-Session-Token"] = getSessionToken();
+        const res = await fetch(`${API}/bulk/export`, {
+          method: "POST", headers: expHeaders,
+          body: JSON.stringify({ card_id: s.card_id || "", site: s.site || "US", store_id: s.store_id || "default", export_mode: "exclude_rejected", operator_name: currentOp(), drafts: state.report.bulk_drafts }),
+        });
+        if (!res.ok) { const err = await res.json().catch(() => ({})); showToast(err.detail || "Bulk 草稿表导出失败", "error"); return; }
+        const url = URL.createObjectURL(await res.blob());
+        const a = document.createElement("a");
+        a.href = url; a.download = `bulk_draft_${s.site||"US"}_${s.reference_date||"today"}.csv`; a.click();
+        URL.revokeObjectURL(url);
+        showToast(`Bulk 草稿表导出成功（已剔除驳回/跳过，共 ${res.headers.get("X-Export-Row-Count")||""} 行，批次 ${res.headers.get("X-Export-Batch-Id")||""}）`, "success");
+      } catch { showToast("Bulk 导出接口调用异常", "error"); }
+    });
+
+    const viewButtons = document.querySelectorAll("button[data-view]");
+    viewButtons.forEach((button) => button.addEventListener("click", () => {
+      const viewId = button.dataset.view;
+      const inInspection = viewId === "view-inspect";
+      document.querySelectorAll(".view-panel").forEach((panel) => {
+        panel.classList.toggle("active", panel.id === viewId);
+      });
+      viewButtons.forEach((entry) => {
+        if (entry.dataset.view === viewId) {
+          entry.setAttribute("aria-current", "page");
+        } else {
+          entry.removeAttribute("aria-current");
+        }
+      });
+      $("sidebar-inspect").classList.toggle("active", inInspection);
+      $(viewId).focus({ preventScroll: true });
+      if (inInspection) window.scrollTo({ top: 0, behavior: "instant" });
+      if (viewId === "view-roi") loadRoi();
+      if (viewId === "view-settings") {
+        loadStrategy();
+        if ($("admin-settings").open) loadRoutingAndSso();
+      }
+    }));
+    $("approval-whitelist").addEventListener("toggle", (event) => {
+      if (event.currentTarget.open) loadWhitelist();
+    });
+    $("admin-settings").addEventListener("toggle", (event) => {
+      if (event.currentTarget.open) loadRoutingAndSso();
+    });
+
+    $("btn-save-strategy").addEventListener("click", async () => {
+      try {
+        const d = await apiJson("/enterprise/strategy", {
+          method: "PUT", headers: { "Content-Type": "application/json", "X-Operator-Role": currentRole() },
+          body: JSON.stringify({
+            promo_mode_enabled: $("cfg-promo").checked, low_inventory_guard_enabled: $("cfg-inv-guard").checked,
+            attribution_delay_days: +$("cfg-delay").value, min_clicks: +$("cfg-min-clicks").value,
+            min_harvest_orders: +$("cfg-harvest-orders").value, harvest_max_acos_pct: $("cfg-harvest-acos").value,
+            bid_down_warning_ratio: $("cfg-bid-ratio").value, whitelist_cooldown_days: +$("cfg-cooldown").value, updated_by: currentOp(),
+          }),
+        });
+        $("promo-pill").style.display = d.promo_mode_enabled ? "inline-block" : "none";
+        showToast("全局策略与大促保护配置已保存", "success");
+      } catch (err) { showToast(err.message || "保存失败", "error"); }
+    });
+
+    $("btn-save-routing").addEventListener("click", async () => {
+      try {
+        await apiJson("/enterprise/routing", {
+          method: "POST", headers: { "Content-Type": "application/json", "X-Operator-Role": currentRole() },
+          body: JSON.stringify({ site: $("rt-site").value, scope_key: $("rt-scope").value||"*", owner_name: $("rt-owner").value||"值班运营", owner_open_id: $("rt-openid").value||"", feishu_chat_id: $("rt-chatid").value||"" }),
+        });
+        showToast("飞书分群路由规则已保存", "success"); loadRoutingAndSso();
+      } catch (err) { showToast(err.message || "保存路由失败", "error"); }
+    });
+
+    $("btn-export-badcases").addEventListener("click", async () => {
+      try { const d = await apiJson("/enterprise/bad-cases/export", { method: "POST" }); showToast(`已导出 ${d.exported_count} 条 Bad Case 至 evals 目录`, "success"); } catch {}
+    });
+    $("source-select").addEventListener("change", (e) => { $("upload-zone").style.display = e.target.value === "upload" ? "block" : "none"; });
+    const uz = $("upload-zone"), fi = $("file-input");
+    uz.addEventListener("click", () => fi.click());
+    uz.addEventListener("dragover", (e) => { e.preventDefault(); uz.classList.add("dragover"); });
+    uz.addEventListener("dragleave", () => uz.classList.remove("dragover"));
+    uz.addEventListener("drop", (e) => { e.preventDefault(); uz.classList.remove("dragover"); if (e.dataTransfer.files?.[0]) { state.selectedFile = e.dataTransfer.files[0]; $("upload-label").textContent = `已选择文件：${state.selectedFile.name}`; } });
+    fi.addEventListener("change", () => { if (fi.files?.[0]) { state.selectedFile = fi.files[0]; $("upload-label").textContent = `已选择文件：${state.selectedFile.name}`; } });
+
+    let pushMode = "single";
+    $("btn-run").addEventListener("click", () => runInspection(false));
+    $("btn-push-feishu").addEventListener("click", () => { pushMode = "single"; $("feishu-modal-text").textContent = `即将把【${$("site-select").value}站】本次巡检结果以可交互审批卡片发送到目标飞书群，请确认。`; $("feishu-modal").classList.add("open"); });
+    $("btn-push-all-feishu").addEventListener("click", () => { pushMode = "all"; $("feishu-modal-text").textContent = "即将巡检 US / DE / JP 全站点，并合并为一张可折叠展开的飞书汇总审批卡片发送到推送群，请确认。"; $("feishu-modal").classList.add("open"); });
+    $("modal-cancel").addEventListener("click", () => $("feishu-modal").classList.remove("open"));
+    $("modal-confirm").addEventListener("click", async () => {
+      $("feishu-modal").classList.remove("open");
+      if (pushMode !== "all") { await runInspection(true); return; }
+      const btn = $("btn-push-all-feishu"), src = $("source-select").value;
+      btn.disabled = true; btn.textContent = "⏳ 正在推送全站点...";
+      try {
+        await apiJson("/feishu/push-all-sites", {
+          method: "POST", headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ sites: ["US","DE","JP"], erp_mode: src==="upload"?"live":src, use_llm: $("use-llm-checkbox").checked, dry_run: false, fallback_to_mock: true }),
+        });
+        showToast("已推送 US / DE / JP 全站点折叠汇总卡片到飞书群！", "success");
+      } catch (err) { showToast(err.message || "全站点推送失败", "error"); }
+      finally { btn.disabled = false; btn.textContent = "🗂️ 推送全站点折叠卡片"; }
+    });
+    $("tabs").addEventListener("click", (e) => {
+      const t = e.target.closest(".tab");
+      if (!t) return;
+      document.querySelectorAll(".tab").forEach((el) => el.classList.remove("active"));
+      t.classList.add("active"); state.activeTab = t.dataset.tab; renderTable();
+    });
+    $("search-filter").addEventListener("input", renderTable);
+    $("btn-refresh-logs").addEventListener("click", loadRecentLogs);
+    $("btn-refresh-roi").addEventListener("click", loadRoi);
+    handleFeishuSsoCallback().finally(() => { checkHealth(); loadStrategy(); loadRecentLogs(); });
+  </script>
+</body>
+</html>

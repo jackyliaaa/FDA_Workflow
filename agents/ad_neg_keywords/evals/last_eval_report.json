@@ -1,0 +1,22 @@
+{
+  "mode": "live_llm",
+  "llm_modes_by_site": {
+    "US": "primary_llm",
+    "DE": "primary_llm",
+    "JP": "primary_llm"
+  },
+  "total_eval_rows": 40,
+  "deterministic_metric_accuracy": "40/40 (100.0%)",
+  "decision_accuracy": "39/40 (97.5%)",
+  "zh_translation_coverage": "12/12",
+  "mismatches": [
+    {
+      "eval_id": "EVAL-006",
+      "site": "US",
+      "term": "silent membrane keyboard cheap",
+      "expected": "精准否定",
+      "got": "词组否定",
+      "reason": "薄膜廉价键盘品类词根不符，机械键盘无竞争力，词组拦截"
+    }
+  ]
+}
