@@ -4,18 +4,22 @@ from __future__ import annotations
 
 import csv
 import io
+import json
+import re
 from dataclasses import dataclass, field
 from decimal import Decimal
 from pathlib import Path
 from typing import Any
 from urllib.parse import quote
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 import httpx
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
 
 from agents.ad_neg_keywords.db import PpcEnterpriseDB
 from agents.ad_neg_keywords.models import InspectionThresholds
 from shared.config import get_settings
+from shared.domain_rules.guards import escape_csv_formula
 from shared.feishu_push.app_bot import FeishuAppBot
 
 EVALS_DIR = Path(__file__).resolve().parent / "evals"
@@ -29,9 +33,51 @@ class StrategyConfigModel(BaseModel):
     harvest_max_acos_pct: Decimal = Field(default=Decimal("15.00"))
     bid_down_warning_ratio: Decimal = Field(default=Decimal("0.85"))
     default_bid_down_pct: Decimal = Field(default=Decimal("-15"))
+    default_target_acos_pct: Decimal = Field(default=Decimal("25.00"))
+    spend_stop_multiplier: Decimal = Field(default=Decimal("1.0"), ge=Decimal("0"))
+    harvest_isolation_enabled: bool = False
+    breaker_spend_share_pct: Decimal = Field(default=Decimal("25.00"))
+    breaker_max_bid_down_pct: Decimal = Field(default=Decimal("30.00"))
+    strategy_preset: str = "balanced"
     whitelist_cooldown_days: int = Field(default=14, ge=1, le=90)
     low_inventory_guard_enabled: bool = True
     updated_by: str = "system"
+
+
+class ScheduleConfigModel(BaseModel):
+    enabled: bool = True
+    run_time: str = "08:30"
+    timezone: str = "Asia/Shanghai"
+    sites: list[str] = Field(default_factory=lambda: ["US", "DE", "JP"])
+    erp_mode: str = "live"
+    use_llm: bool = True
+    live_push: bool = False
+    updated_by: str = "system"
+
+    @field_validator("run_time")
+    @classmethod
+    def _val_time(cls, v: str) -> str:
+        m = re.match(r"^(\d{1,2}):(\d{2})$", v.strip())
+        if not m or not (0 <= int(m.group(1)) <= 23 and 0 <= int(m.group(2)) <= 59):
+            raise ValueError("执行时间格式必须为 HH:MM（如 08:30）")
+        return f"{int(m.group(1)):02d}:{int(m.group(2)):02d}"
+
+    @field_validator("timezone")
+    @classmethod
+    def _val_tz(cls, v: str) -> str:
+        try:
+            ZoneInfo(v.strip())
+        except (ZoneInfoNotFoundError, Exception) as exc:
+            raise ValueError(f"无效时区 '{v}'，请使用标准 IANA 时区（如 Asia/Shanghai）") from exc
+        return v.strip()
+
+    @field_validator("sites")
+    @classmethod
+    def _val_sites(cls, v: list[str]) -> list[str]:
+        cleaned = [s.strip().upper() for s in v if s.strip() in {"US", "DE", "JP"}]
+        if not cleaned:
+            raise ValueError("至少选择一个巡检站点（US / DE / JP）")
+        return list(dict.fromkeys(cleaned))
 
 
 class RoutingRuleRequest(BaseModel):
@@ -46,6 +92,31 @@ class RoutingRuleRequest(BaseModel):
 def get_strategy_config(db: PpcEnterpriseDB) -> StrategyConfigModel:
     saved = db.get_strategy_config("global")
     return StrategyConfigModel(**saved) if saved is not None else StrategyConfigModel()
+
+
+def get_schedule_config(db: PpcEnterpriseDB) -> ScheduleConfigModel:
+    saved = db.get_strategy_config("schedule")
+    if saved is not None:
+        return ScheduleConfigModel(**saved)
+    s = get_settings()
+    sites = [x.strip().upper() for x in s.ppc_daily_sites.split(",") if x.strip()] or ["US", "DE"]
+    return ScheduleConfigModel(
+        enabled=s.ppc_daily_schedule_enabled,
+        run_time=s.ppc_daily_run_time,
+        timezone=s.ppc_daily_timezone,
+        sites=sites,
+        erp_mode=s.ppc_daily_erp_mode,
+        use_llm=s.ppc_daily_use_llm,
+        live_push=s.ppc_daily_live_push,
+    )
+
+
+def save_schedule_config(
+    db: PpcEnterpriseDB, cfg: ScheduleConfigModel, updated_by: str
+) -> ScheduleConfigModel:
+    payload = cfg.model_copy(update={"updated_by": updated_by}).model_dump(mode="json")
+    db.save_strategy_config(payload, updated_by=updated_by, key="schedule")
+    return ScheduleConfigModel(**payload)
 
 
 def get_effective_thresholds(db: PpcEnterpriseDB) -> tuple[InspectionThresholds, bool, int]:
@@ -63,6 +134,9 @@ def get_effective_thresholds(db: PpcEnterpriseDB) -> tuple[InspectionThresholds,
             if promo
             else cfg.bid_down_warning_ratio,
             default_bid_down_pct=cfg.default_bid_down_pct,
+            default_target_acos_pct=cfg.default_target_acos_pct,
+            spend_stop_multiplier=cfg.spend_stop_multiplier,
+            harvest_isolation_enabled=cfg.harvest_isolation_enabled,
         ),
         promo,
         cfg.whitelist_cooldown_days,
@@ -230,7 +304,7 @@ def resolve_feishu_route(
     return default_chat_id, "", ""
 
 
-def build_feishu_sso_url(redirect_uri: str = "http://192.168.5.28:8100/") -> dict[str, Any]:
+def build_feishu_sso_url(redirect_uri: str = "http://127.0.0.1:8100/ppc") -> dict[str, Any]:
     app_id = get_settings().feishu_app_id
     oauth_url = (
         f"https://open.feishu.cn/open-apis/authen/v1/authorize"
@@ -257,11 +331,11 @@ def export_bad_cases_to_evals(db: PpcEnterpriseDB, out_path: Path | None = None)
         w.writerow(
             [
                 c["id"],
-                c["created_at"],
-                c["site"],
-                c["search_term"],
-                c["ai_decision"],
-                c["operator_reason"],
+                escape_csv_formula(c["created_at"]),
+                escape_csv_formula(c["site"]),
+                escape_csv_formula(c["search_term"]),
+                escape_csv_formula(c["ai_decision"]),
+                escape_csv_formula(c["operator_reason"]),
             ]
         )
     target.write_text("\ufeff" + buf.getvalue(), encoding="utf-8")
@@ -279,3 +353,57 @@ def send_ops_alert(title: str, detail: str, dry_run: bool = True) -> dict[str, A
         )
     except Exception as exc:
         return {"sent": False, "dry_run": dry_run, "error": str(exc)}
+
+
+def get_system_diagnostics(db: PpcEnterpriseDB) -> dict[str, Any]:
+    """返回脱敏后的系统连接、安全护栏与定时调度自检状态（严禁返回任何密钥/Token）。"""
+    s = get_settings()
+    sched = get_schedule_config(db)
+    lock_path = Path(__file__).resolve().parent / "outputs" / ".scheduler_last_run.json"
+    last_run: dict[str, Any] = {}
+    if lock_path.exists():
+        try:
+            loaded = json.loads(lock_path.read_text(encoding="utf-8"))
+            if isinstance(loaded, dict):
+                last_run = loaded
+        except Exception:
+            last_run = {}
+
+    def _has_key(val: str) -> bool:
+        v = val.strip()
+        return bool(v) and "replace" not in v and not v.startswith("#")
+
+    return {
+        "app_env": s.app_env,
+        "default_dry_run": s.default_dry_run,
+        "erp": {
+            "provider": s.erp_provider,
+            "base_url": s.erp_base_url,
+            "credentials_configured": _has_key(s.erp_app_id) and _has_key(s.erp_app_secret),
+        },
+        "llm": {
+            "primary_model": s.primary_llm_model,
+            "primary_configured": _has_key(s.primary_llm_api_key),
+            "fallback_model": s.fallback_llm_model,
+            "fallback_configured": _has_key(s.fallback_llm_api_key),
+        },
+        "dify": {
+            "base_url": s.dify_base_url,
+            "dataset_configured": _has_key(s.dify_dataset_api_key)
+            and bool(s.dify_ppc_dataset_id.strip()),
+        },
+        "feishu": {
+            "bot_configured": _has_key(s.feishu_app_id) and _has_key(s.feishu_app_secret),
+            "default_chat_configured": bool(s.feishu_chat_id.strip()),
+            "routing_rule_count": len(db.list_routing_rules()),
+            "permission_count": len(db.list_user_permissions()),
+        },
+        "scheduler": {
+            "enabled": sched.enabled,
+            "run_time": sched.run_time,
+            "timezone": sched.timezone,
+            "sites": sched.sites,
+            "live_push": sched.live_push,
+            "last_run": last_run,
+        },
+    }

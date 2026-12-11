@@ -82,16 +82,31 @@ def run_daily_inspection(
                 dry_run=dry_run,
                 fallback_to_mock=True,
             )
-            results = [
-                _save_and_summarize(
-                    target_dir,
-                    s.strip().upper(),
-                    by_site[s.strip().upper()],
-                    multi["feishu_push_result"],
-                    consolidated_card_id=multi["card_id"],
-                )
-                for s in sites
-            ]
+            failed_map = {
+                str(f.get("site") or "").strip().upper(): str(f.get("error") or "巡检失败")
+                for f in (multi.get("failed_sites") or [])
+            }
+            results = []
+            for s in sites:
+                s_up = s.strip().upper()
+                if s_up in by_site:
+                    results.append(
+                        _save_and_summarize(
+                            target_dir,
+                            s_up,
+                            by_site[s_up],
+                            multi["feishu_push_result"],
+                            consolidated_card_id=multi["card_id"],
+                        )
+                    )
+                else:
+                    results.append(
+                        {
+                            "site": s_up,
+                            "status": "error",
+                            "error": failed_map.get(s_up, "巡检失败"),
+                        }
+                    )
             if notes := [
                 f"{s}: {'；'.join(i.degraded_warnings)}"
                 for s, i in by_site.items()

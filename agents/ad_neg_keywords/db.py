@@ -2,15 +2,19 @@
 
 from __future__ import annotations
 
+import contextlib
 import json
 import sqlite3
 import threading
 from datetime import datetime, timedelta
-from decimal import Decimal
+from decimal import ROUND_HALF_UP, Decimal, InvalidOperation
 from pathlib import Path
 from typing import Any
 from uuid import uuid4
 from zoneinfo import ZoneInfo
+
+from shared.domain_rules.guards import matches_token_phrase, normalize_term
+from shared.domain_rules.marketplace import currency_quantizer, quantize_currency_amount
 
 WORKSPACE_ROOT = Path(__file__).resolve().parent.parent.parent
 DEFAULT_DB_PATH = WORKSPACE_ROOT / "logs" / "ppc_enterprise.db"
@@ -49,7 +53,7 @@ class PpcEnterpriseDB:
     def _exec(
         self, sql: str, params: tuple[Any, ...] | list[Any] = (), *, fetch: str = "none"
     ) -> Any:
-        with _DB_LOCK, self._connect() as conn:
+        with _DB_LOCK, contextlib.closing(self._connect()) as conn, conn:
             cur = conn.execute(sql, params)
             if fetch == "one":
                 return cur.fetchone()
@@ -62,7 +66,7 @@ class PpcEnterpriseDB:
             return None
 
     def _init_schema(self) -> None:
-        with _DB_LOCK, self._connect() as conn:
+        with _DB_LOCK, contextlib.closing(self._connect()) as conn, conn:
             conn.executescript(
                 """
                 CREATE TABLE IF NOT EXISTS card_snapshots (
@@ -150,6 +154,7 @@ class PpcEnterpriseDB:
                     ("execution_status", "TEXT NOT NULL DEFAULT 'simulated'"),
                     ("execution_error", "TEXT NOT NULL DEFAULT ''"),
                     ("export_batch_id", "TEXT NOT NULL DEFAULT ''"),
+                    ("bid_change_pct", "TEXT NOT NULL DEFAULT ''"),
                 ],
                 "rejected_whitelist": [("store_id", "TEXT NOT NULL DEFAULT 'default'")],
                 "routing_rules": [("store_id", "TEXT NOT NULL DEFAULT 'default'")],
@@ -260,7 +265,7 @@ class PpcEnterpriseDB:
         self, card_id: str, item_id: str, state_entry: dict[str, str]
     ) -> dict[str, Any] | None:
         now_str = _now().isoformat()
-        with _DB_LOCK, self._connect() as conn:
+        with _DB_LOCK, contextlib.closing(self._connect()) as conn, conn:
             row = conn.execute(
                 "SELECT card_kwargs_json, item_states_json FROM card_snapshots WHERE card_id = ?",
                 (card_id,),
@@ -277,6 +282,37 @@ class PpcEnterpriseDB:
             )
             return {"card_kwargs": json.loads(row["card_kwargs_json"]), "item_states": states}
 
+    def remove_card_item_state(self, card_id: str, item_id: str) -> dict[str, Any] | None:
+        """回滚后移除卡片快照中对应词条的已处理标记，恢复可重审状态。"""
+        if not card_id or not item_id:
+            return None
+        now_str = _now().isoformat()
+        with _DB_LOCK, contextlib.closing(self._connect()) as conn, conn:
+            row = conn.execute(
+                "SELECT feishu_message_id, card_kwargs_json, item_states_json "
+                "FROM card_snapshots WHERE card_id = ?",
+                (card_id,),
+            ).fetchone()
+            if row is None:
+                return None
+            states: dict[str, dict[str, str]] = json.loads(row["item_states_json"])
+            if item_id not in states:
+                return {
+                    "feishu_message_id": str(row["feishu_message_id"] or ""),
+                    "card_kwargs": json.loads(row["card_kwargs_json"]),
+                    "item_states": states,
+                }
+            states.pop(item_id, None)
+            conn.execute(
+                "UPDATE card_snapshots SET item_states_json = ?, updated_at = ? WHERE card_id = ?",
+                (json.dumps(states, ensure_ascii=False), now_str, card_id),
+            )
+            return {
+                "feishu_message_id": str(row["feishu_message_id"] or ""),
+                "card_kwargs": json.loads(row["card_kwargs_json"]),
+                "item_states": states,
+            }
+
     # ---- 审批、批次与回滚 ----
     def insert_decision(self, record: dict[str, Any]) -> int:
         default_status = (
@@ -292,9 +328,10 @@ class PpcEnterpriseDB:
                     operator_name, operator_role, search_term, match_type,
                     campaign_id, ad_group_id, target_id, asin, old_bid, new_bid,
                     spend_7d, currency, dry_run, executed, execution_status, execution_error,
-                    rolled_back, rollback_of_id, reason_note, erp_receipt_json
+                    rolled_back, rollback_of_id, reason_note, erp_receipt_json, bid_change_pct
                 ) VALUES (
-                    ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?
+                    ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?,
+                    ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?
                 )
                 """,
                 (
@@ -325,6 +362,7 @@ class PpcEnterpriseDB:
                     record.get("rollback_of_id"),
                     str(record.get("reason_note") or ""),
                     json.dumps(record.get("execution") or {}, ensure_ascii=False, default=str),
+                    str(record.get("bid_change_pct") or ""),
                 ),
                 fetch="lastrowid",
             )
@@ -377,7 +415,7 @@ class PpcEnterpriseDB:
         cur = _now(now)
         batch_id = f"bulk_{site.upper()}_{cur.strftime('%Y%m%d%H%M%S')}_{uuid4().hex[:6]}"
         ids = decision_ids or []
-        with _DB_LOCK, self._connect() as conn:
+        with _DB_LOCK, contextlib.closing(self._connect()) as conn, conn:
             conn.execute(
                 "INSERT INTO bulk_export_batches "
                 "(batch_id, created_at, store_id, site, card_id, operator_name, "
@@ -403,23 +441,48 @@ class PpcEnterpriseDB:
                 )
         return batch_id
 
-    def list_bulk_export_batches(self, limit: int = 20) -> list[dict[str, Any]]:
-        return [
+    @staticmethod
+    def _filter_allowed_stores(
+        rows: list[dict[str, Any]],
+        allowed_stores: list[str] | None,
+        *,
+        store_key: str = "store_id",
+        include_wildcard: bool = False,
+    ) -> list[dict[str, Any]]:
+        if allowed_stores is None:
+            return rows
+        allowed_set = {s.strip() for s in allowed_stores if s.strip()}
+        if "*" in allowed_set:
+            return rows
+        if include_wildcard:
+            allowed_set.add("*")
+        return [r for r in rows if str(r.get(store_key) or "default") in allowed_set]
+
+    def list_bulk_export_batches(
+        self, limit: int = 20, *, allowed_stores: list[str] | None = None
+    ) -> list[dict[str, Any]]:
+        rows = [
             dict(r)
             for r in self._exec(
                 "SELECT * FROM bulk_export_batches ORDER BY created_at DESC LIMIT ?",
-                (limit,),
+                (max(limit * 4, 200) if allowed_stores is not None else limit,),
                 fetch="all",
             )
         ]
+        return self._filter_allowed_stores(rows, allowed_stores)[:limit]
 
-    def list_recent_decisions(self, limit: int = 20) -> list[dict[str, Any]]:
-        return [
+    def list_recent_decisions(
+        self, limit: int = 20, *, allowed_stores: list[str] | None = None
+    ) -> list[dict[str, Any]]:
+        rows = [
             _norm_dec(r)
             for r in self._exec(
-                "SELECT * FROM decisions ORDER BY id DESC LIMIT ?", (limit,), fetch="all"
+                "SELECT * FROM decisions ORDER BY id DESC LIMIT ?",
+                (max(limit * 4, 200) if allowed_stores is not None else limit,),
+                fetch="all",
             )
         ]
+        return self._filter_allowed_stores(rows, allowed_stores)[:limit]
 
     def get_decision(self, decision_id: int) -> dict[str, Any] | None:
         row = self._exec("SELECT * FROM decisions WHERE id = ?", (decision_id,), fetch="one")
@@ -488,7 +551,11 @@ class PpcEnterpriseDB:
         return {(str(r["campaign_id"] or ""), str(r["search_term_norm"])) for r in rows}
 
     def list_active_whitelist(
-        self, site: str | None = None, now: datetime | None = None
+        self,
+        site: str | None = None,
+        now: datetime | None = None,
+        *,
+        allowed_stores: list[str] | None = None,
     ) -> list[dict[str, Any]]:
         ts = _now(now).isoformat()
         sql = (
@@ -497,12 +564,38 @@ class PpcEnterpriseDB:
             else "SELECT * FROM rejected_whitelist WHERE expires_at > ? ORDER BY id DESC"
         )
         params = (site.upper(), ts) if site else (ts,)
-        return [dict(r) for r in self._exec(sql, params, fetch="all")]
+        rows = [dict(r) for r in self._exec(sql, params, fetch="all")]
+        return self._filter_allowed_stores(rows, allowed_stores, include_wildcard=True)
+
+    def get_whitelist_item(self, item_id: int) -> dict[str, Any] | None:
+        row = self._exec("SELECT * FROM rejected_whitelist WHERE id = ?", (item_id,), fetch="one")
+        return dict(row) if row is not None else None
 
     def delete_whitelist_item(self, item_id: int) -> bool:
         return bool(
             self._exec("DELETE FROM rejected_whitelist WHERE id = ?", (item_id,), fetch="rowcount")
             > 0
+        )
+
+    def remove_active_whitelist_by_term(
+        self,
+        *,
+        store_id: str,
+        site: str,
+        campaign_id: str,
+        search_term: str,
+        now: datetime | None = None,
+    ) -> int:
+        """撤销驳回决策时同步清理对应未过期的白名单记录。"""
+        norm = normalize_term(search_term)
+        ts = _now(now).isoformat()
+        return int(
+            self._exec(
+                "DELETE FROM rejected_whitelist WHERE store_id = ? AND site = ? "
+                "AND campaign_id = ? AND search_term_norm = ? AND expires_at > ?",
+                (store_id or "default", site.upper(), campaign_id or "", norm, ts),
+                fetch="rowcount",
+            )
         )
 
     # ---- 策略配置与路由 ----
@@ -561,9 +654,14 @@ class PpcEnterpriseDB:
             )
         )
 
-    def list_routing_rules(self, store_id: str | None = None) -> list[dict[str, Any]]:
+    def list_routing_rules(
+        self,
+        store_id: str | None = None,
+        *,
+        allowed_stores: list[str] | None = None,
+    ) -> list[dict[str, Any]]:
         if store_id:
-            return [
+            rows = [
                 dict(r)
                 for r in self._exec(
                     "SELECT * FROM routing_rules WHERE store_id IN (?, '*') "
@@ -572,12 +670,23 @@ class PpcEnterpriseDB:
                     fetch="all",
                 )
             ]
-        return [
-            dict(r)
-            for r in self._exec(
-                "SELECT * FROM routing_rules ORDER BY store_id, site, scope_key", fetch="all"
-            )
-        ]
+        else:
+            rows = [
+                dict(r)
+                for r in self._exec(
+                    "SELECT * FROM routing_rules ORDER BY store_id, site, scope_key", fetch="all"
+                )
+            ]
+        return self._filter_allowed_stores(rows, allowed_stores, include_wildcard=True)
+
+    def get_routing_rule(self, rule_id: int) -> dict[str, Any] | None:
+        row = self._exec("SELECT * FROM routing_rules WHERE id = ?", (rule_id,), fetch="one")
+        return dict(row) if row is not None else None
+
+    def delete_routing_rule(self, rule_id: int) -> bool:
+        return bool(
+            self._exec("DELETE FROM routing_rules WHERE id = ?", (rule_id,), fetch="rowcount") > 0
+        )
 
     # ---- Bad Case 沉淀 ----
     def add_bad_case(
@@ -611,11 +720,112 @@ class PpcEnterpriseDB:
             ph = ",".join("?" for _ in ids)
             self._exec(f"UPDATE bad_cases SET exported = 1 WHERE id IN ({ph})", ids)
 
-    # ---- 7/14 天 ROI 纯 Decimal 多币种隔离聚合 ----
-    def compute_roi_metrics(self, now: datetime | None = None) -> dict[str, Any]:
+    # ---- 7/14 天 ROI 纯 Decimal 多币种隔离聚合（含降价按幅度核算与 N-gram 覆盖去重） ----
+    @staticmethod
+    def _effective_saved_amount(
+        row: dict[str, Any],
+        approved_ngrams_by_card_cmp: dict[tuple[str, str], list[str]],
+    ) -> Decimal:
+        """计算单条审批记录的真实预估节省花费（纯 Decimal）。
+
+        - approve（否词）：若同卡片同活动已被批准的 N-gram 词根覆盖则记 0，
+          否则按 100% * spend_7d 核算。
+        - approve_bid_down（降价）：按 spend_7d * min(abs(bid_change_pct), 50) / 100
+          （默认 15%）核算。
+        """
+        act = str(row.get("action") or "")
+        if bool(row.get("rolled_back")) or act not in {"approve", "approve_bid_down"}:
+            return Decimal("0")
+        try:
+            spend = Decimal(str(row.get("spend_7d") or "0"))
+        except (InvalidOperation, ValueError):
+            spend = Decimal("0")
+        if spend <= Decimal("0"):
+            return Decimal("0")
+
+        if act == "approve":
+            item_id = str(row.get("item_id") or "")
+            card_id = str(row.get("card_id") or "")
+            cmp_id = str(row.get("campaign_id") or "").strip()
+            if not item_id.startswith("ngram_") and card_id and card_id != "web_session":
+                covered_grams = approved_ngrams_by_card_cmp.get((card_id, cmp_id), [])
+                if any(
+                    matches_token_phrase(str(row.get("search_term") or ""), g)
+                    for g in covered_grams
+                ):
+                    return Decimal("0")
+            return spend
+
+        # approve_bid_down：仅按降价幅度折算预估节省
+        pct: Decimal | None = None
+        raw_pct = str(row.get("bid_change_pct") or "").strip()
+        if raw_pct:
+            try:
+                parsed = abs(Decimal(raw_pct))
+                if parsed > Decimal("0"):
+                    pct = parsed
+            except (InvalidOperation, ValueError):
+                pct = None
+        if pct is None:
+            raw_old = str(row.get("old_bid") or "").strip()
+            raw_new = str(row.get("new_bid") or "").strip()
+            if raw_old and raw_new:
+                try:
+                    ob, nb = Decimal(raw_old), Decimal(raw_new)
+                    if ob > Decimal("0") and nb < ob:
+                        pct = ((ob - nb) / ob) * Decimal("100")
+                except (InvalidOperation, ValueError):
+                    pct = None
+        eff_pct = min(
+            pct if (pct is not None and pct > Decimal("0")) else Decimal("15"), Decimal("50")
+        )
+        return spend * eff_pct / Decimal("100")
+
+    @staticmethod
+    def _build_approved_ngram_index(rows: list[dict[str, Any]]) -> dict[tuple[str, str], list[str]]:
+        idx: dict[tuple[str, str], list[str]] = {}
+        for r in rows:
+            if (
+                str(r.get("action") or "") == "approve"
+                and not bool(r.get("rolled_back"))
+                and str(r.get("item_id") or "").startswith("ngram_")
+            ):
+                card_id = str(r.get("card_id") or "")
+                gram = normalize_term(str(r.get("search_term") or ""))
+                if not card_id or card_id == "web_session" or not gram:
+                    continue
+                cmps = [c.strip() for c in str(r.get("campaign_id") or "").split(",") if c.strip()]
+                for c in cmps or [""]:
+                    idx.setdefault((card_id, c), []).append(gram)
+        return idx
+
+    def compute_roi_metrics(
+        self,
+        now: datetime | None = None,
+        *,
+        site: str | None = None,
+        store_id: str | None = None,
+        allowed_stores: list[str] | None = None,
+    ) -> dict[str, Any]:
         cur = _now(now)
         c7, c14 = (cur - timedelta(days=7)).isoformat(), (cur - timedelta(days=14)).isoformat()
-        rows = self._exec("SELECT * FROM decisions ORDER BY id DESC", fetch="all")
+        site_f = site.strip().upper() if site and site.strip() else ""
+        if site_f == "ALL":
+            site_f = ""
+        store_f = store_id.strip() if store_id and store_id.strip() else ""
+        if store_f == "ALL":
+            store_f = ""
+        raw_rows = [
+            _norm_dec(r)
+            for r in self._exec("SELECT * FROM decisions ORDER BY id DESC", fetch="all")
+        ]
+        rows = [
+            r
+            for r in self._filter_allowed_stores(raw_rows, allowed_stores)
+            if (not site_f or str(r["site"] or "").upper() == site_f)
+            and (not store_f or str(r["store_id"] or "default") == store_f)
+        ]
+        ngram_idx = self._build_approved_ngram_index(rows)
 
         counts = {
             "total_decisions": len(rows),
@@ -635,7 +845,7 @@ class PpcEnterpriseDB:
             currency = str(r["currency"] or "USD").upper()
             ts, rb = str(r["timestamp"] or ""), bool(r["rolled_back"])
             is_live = bool(r["executed"]) and not bool(r["dry_run"])
-            spend = Decimal(str(r["spend_7d"] or "0"))
+            saved_amt = self._effective_saved_amount(r, ngram_idx)
 
             ca = by_cur.setdefault(
                 currency,
@@ -643,10 +853,10 @@ class PpcEnterpriseDB:
                     "currency": currency,
                     "approved_count": 0,
                     "live_executed_count": 0,
-                    "simulated_approved_7d": Decimal("0.00"),
-                    "simulated_approved_14d": Decimal("0.00"),
-                    "live_executed_7d": Decimal("0.00"),
-                    "live_executed_14d": Decimal("0.00"),
+                    "simulated_approved_7d": Decimal("0"),
+                    "simulated_approved_14d": Decimal("0"),
+                    "live_executed_7d": Decimal("0"),
+                    "live_executed_14d": Decimal("0"),
                 },
             )
             sa = by_site.setdefault(
@@ -657,9 +867,9 @@ class PpcEnterpriseDB:
                     "live_executed": 0,
                     "rejected": 0,
                     "skipped": 0,
-                    "simulated_saved": Decimal("0.00"),
-                    "live_executed_saved": Decimal("0.00"),
-                    "estimated_saved": Decimal("0.00"),
+                    "simulated_saved": Decimal("0"),
+                    "live_executed_saved": Decimal("0"),
+                    "estimated_saved": Decimal("0"),
                 },
             )
             counts["rolled_back_count"] += int(rb)
@@ -672,14 +882,14 @@ class PpcEnterpriseDB:
                 if is_live:
                     sa["live_executed"] += 1
                     ca["live_executed_count"] += 1
-                if not rb and act in {"approve", "approve_bid_down"}:
-                    sa["estimated_saved"] += spend
-                    sa["live_executed_saved" if is_live else "simulated_saved"] += spend
+                if not rb and saved_amt > Decimal("0"):
+                    sa["estimated_saved"] += saved_amt
+                    sa["live_executed_saved" if is_live else "simulated_saved"] += saved_amt
                     pfx = "live_executed" if is_live else "simulated_approved"
                     if ts >= c7:
-                        ca[f"{pfx}_7d"] += spend
+                        ca[f"{pfx}_7d"] += saved_amt
                     if ts >= c14:
-                        ca[f"{pfx}_14d"] += spend
+                        ca[f"{pfx}_14d"] += saved_amt
             elif act == "reject":
                 counts["rejected_count"] += 1
                 sa["rejected"] += 1
@@ -687,49 +897,428 @@ class PpcEnterpriseDB:
                 counts["skipped_count"] += 1
                 sa["skipped"] += 1
 
+        by_cur_out: dict[str, dict[str, Any]] = {}
+        for c, d in by_cur.items():
+            qc = currency_quantizer(c)
+            by_cur_out[c] = {
+                "currency": c,
+                "approved_count": d["approved_count"],
+                "live_executed_count": d["live_executed_count"],
+                "simulated_approved_7d": str(
+                    d["simulated_approved_7d"].quantize(qc, rounding=ROUND_HALF_UP)
+                ),
+                "simulated_approved_14d": str(
+                    d["simulated_approved_14d"].quantize(qc, rounding=ROUND_HALF_UP)
+                ),
+                "live_executed_7d": str(d["live_executed_7d"].quantize(qc, rounding=ROUND_HALF_UP)),
+                "live_executed_14d": str(
+                    d["live_executed_14d"].quantize(qc, rounding=ROUND_HALF_UP)
+                ),
+                "total_7d": str(
+                    (d["simulated_approved_7d"] + d["live_executed_7d"]).quantize(
+                        qc, rounding=ROUND_HALF_UP
+                    )
+                ),
+                "total_14d": str(
+                    (d["simulated_approved_14d"] + d["live_executed_14d"]).quantize(
+                        qc, rounding=ROUND_HALF_UP
+                    )
+                ),
+            }
+        by_site_out: dict[str, dict[str, Any]] = {}
+        for k, v in by_site.items():
+            qs = currency_quantizer(str(v["currency"]))
+            by_site_out[k] = {
+                **v,
+                "simulated_saved": str(v["simulated_saved"].quantize(qs, rounding=ROUND_HALF_UP)),
+                "live_executed_saved": str(
+                    v["live_executed_saved"].quantize(qs, rounding=ROUND_HALF_UP)
+                ),
+                "estimated_saved": str(v["estimated_saved"].quantize(qs, rounding=ROUND_HALF_UP)),
+            }
+        curs = list(by_cur_out.keys())
+        site_default_cur = {"US": "USD", "DE": "EUR", "JP": "JPY"}.get(site_f, "USD")
+        empty_zero = "0" if site_default_cur == "JPY" else "0.00"
+        est_7d: str | None = (
+            by_cur_out[curs[0]]["total_7d"]
+            if len(curs) == 1
+            else (empty_zero if not curs else None)
+        )
+        est_14d: str | None = (
+            by_cur_out[curs[0]]["total_14d"]
+            if len(curs) == 1
+            else (empty_zero if not curs else None)
+        )
+        return {
+            **counts,
+            "site_filter": site_f or "ALL",
+            "store_filter": store_f or "ALL",
+            "multi_currency": len(curs) > 1,
+            "estimated_saved_currency": curs[0]
+            if len(curs) == 1
+            else (site_default_cur if not curs else "MULTI"),
+            "estimated_saved_7d": est_7d,
+            "estimated_saved_14d": est_14d,
+            "by_currency": by_cur_out,
+            "by_site": by_site_out,
+        }
+
+    # ---- 企业级多维巡检复盘聚合（纯 Decimal + 多币种隔离） ----
+    def compute_review_dashboard(
+        self,
+        *,
+        days: int = 14,
+        site: str | None = None,
+        store_id: str | None = None,
+        allowed_stores: list[str] | None = None,
+        now: datetime | None = None,
+    ) -> dict[str, Any]:
+        win_days = max(1, min(int(days), 365))
+        cur = _now(now)
+        cutoff_iso = (cur - timedelta(days=win_days)).isoformat()
+        site_f = site.strip().upper() if site and site.strip() else ""
+        if site_f == "ALL":
+            site_f = ""
+        store_f = store_id.strip() if store_id and store_id.strip() else ""
+        if store_f == "ALL":
+            store_f = ""
+        allowed_set = (
+            {s.strip() for s in allowed_stores if s.strip()} if allowed_stores is not None else None
+        )
+        restrict_stores = allowed_set is not None and "*" not in allowed_set
+
         q = Decimal("0.01")
+
+        def _pct(num: int, den: int) -> str:
+            if den <= 0:
+                return "0.00"
+            return str((Decimal(num) * Decimal("100") / Decimal(den)).quantize(q))
+
+        rows_all = self._exec("SELECT * FROM decisions ORDER BY id DESC", fetch="all")
+        rows = [
+            _norm_dec(r)
+            for r in rows_all
+            if str(r["timestamp"] or "") >= cutoff_iso
+            and (not site_f or str(r["site"] or "").upper() == site_f)
+            and (not store_f or str(r["store_id"] or "default") == store_f)
+            and (not restrict_stores or str(r["store_id"] or "default") in (allowed_set or set()))
+        ]
+
+        summary_cnt: dict[str, int] = {
+            "total_decisions": len(rows),
+            "approved_count": 0,
+            "active_approved_count": 0,
+            "simulated_approved_count": 0,
+            "live_executed_count": 0,
+            "exported_approved_count": 0,
+            "pending_landing_count": 0,
+            "failed_execution_count": 0,
+            "rejected_count": 0,
+            "skipped_count": 0,
+            "rolled_back_count": 0,
+        }
+        by_cur: dict[str, dict[str, Any]] = {}
+        by_ss: dict[tuple[str, str, str], dict[str, Any]] = {}
+        act_counts: dict[str, int] = {
+            "approve": 0,
+            "approve_bid_down": 0,
+            "approve_harvest": 0,
+            "reject": 0,
+            "skip": 0,
+            "rollback": 0,
+        }
+        daily_map: dict[str, dict[str, Any]] = {
+            (cur.date() - timedelta(days=offset)).isoformat(): {
+                "date": (cur.date() - timedelta(days=offset)).isoformat(),
+                "approved": 0,
+                "rejected": 0,
+                "skipped": 0,
+                "rolled_back": 0,
+                "saved_by_currency": {},
+            }
+            for offset in range(min(win_days, 30) - 1, -1, -1)
+        }
+        op_map: dict[str, dict[str, Any]] = {}
+        saved_candidates: list[dict[str, Any]] = []
+        ngram_idx = self._build_approved_ngram_index(rows)
+
+        for r in rows:
+            act = str(r["action"] or "")
+            st = str(r["store_id"] or "default")
+            si = str(r["site"] or "US").upper()
+            cu = str(r["currency"] or "USD").upper()
+            rb = bool(r["rolled_back"])
+            is_live = bool(r["executed"]) and not bool(r["dry_run"])
+            has_batch = bool(str(r.get("export_batch_id") or "").strip())
+            exec_status = str(r.get("execution_status") or "")
+            saved_amt = self._effective_saved_amount(r, ngram_idx)
+            day_key = str(r["timestamp"] or "")[:10]
+            op_name = str(r.get("operator") or "运营")
+
+            if act in act_counts:
+                act_counts[act] += 1
+            if exec_status == "failed":
+                summary_cnt["failed_execution_count"] += 1
+            if rb or act == "rollback":
+                if rb:
+                    summary_cnt["rolled_back_count"] += 1
+
+            ca = by_cur.setdefault(
+                cu,
+                {
+                    "currency": cu,
+                    "approved_count": 0,
+                    "live_executed_count": 0,
+                    "simulated_saved": Decimal("0.00"),
+                    "live_executed_saved": Decimal("0.00"),
+                },
+            )
+            ss = by_ss.setdefault(
+                (st, si, cu),
+                {
+                    "store_id": st,
+                    "site": si,
+                    "currency": cu,
+                    "total_decisions": 0,
+                    "approved": 0,
+                    "neg_count": 0,
+                    "bid_count": 0,
+                    "harvest_count": 0,
+                    "rejected": 0,
+                    "skipped": 0,
+                    "rolled_back": 0,
+                    "live_executed": 0,
+                    "pending_landing": 0,
+                    "simulated_saved": Decimal("0.00"),
+                    "live_executed_saved": Decimal("0.00"),
+                },
+            )
+            op = op_map.setdefault(
+                op_name,
+                {
+                    "operator": op_name,
+                    "total_actions": 0,
+                    "approved": 0,
+                    "rejected": 0,
+                    "rolled_back": 0,
+                    "saved_by_currency": {},
+                },
+            )
+            ss["total_decisions"] += 1
+            op["total_actions"] += 1
+            if rb:
+                ss["rolled_back"] += 1
+                op["rolled_back"] += 1
+
+            if act in {"approve", "approve_bid_down", "approve_harvest"}:
+                summary_cnt["approved_count"] += 1
+                ca["approved_count"] += 1
+                ss["approved"] += 1
+                op["approved"] += 1
+                if act == "approve":
+                    ss["neg_count"] += 1
+                elif act == "approve_bid_down":
+                    ss["bid_count"] += 1
+                else:
+                    ss["harvest_count"] += 1
+
+                if is_live:
+                    summary_cnt["live_executed_count"] += 1
+                    ca["live_executed_count"] += 1
+                    ss["live_executed"] += 1
+                else:
+                    summary_cnt["simulated_approved_count"] += 1
+
+                if not rb:
+                    summary_cnt["active_approved_count"] += 1
+                    if has_batch:
+                        summary_cnt["exported_approved_count"] += 1
+                    if not is_live and not has_batch:
+                        summary_cnt["pending_landing_count"] += 1
+                        ss["pending_landing"] += 1
+
+                if day_key in daily_map:
+                    daily_map[day_key]["approved"] += 1
+
+                if not rb and saved_amt > Decimal("0"):
+                    ca["live_executed_saved" if is_live else "simulated_saved"] += saved_amt
+                    ss["live_executed_saved" if is_live else "simulated_saved"] += saved_amt
+                    op_cur = op["saved_by_currency"]
+                    op_cur[cu] = op_cur.get(cu, Decimal("0")) + saved_amt
+                    if day_key in daily_map:
+                        d_cur = daily_map[day_key]["saved_by_currency"]
+                        d_cur[cu] = d_cur.get(cu, Decimal("0")) + saved_amt
+                    saved_candidates.append(
+                        {
+                            "id": r["id"],
+                            "timestamp": r["timestamp"],
+                            "site": si,
+                            "store_id": st,
+                            "search_term": r["search_term"],
+                            "campaign_id": r["campaign_id"],
+                            "asin": r["asin"],
+                            "action": act,
+                            "spend_7d": str(quantize_currency_amount(saved_amt, cu)),
+                            "spend_num": saved_amt,
+                            "currency": cu,
+                            "execution_status": exec_status
+                            or ("executed" if is_live else "simulated"),
+                            "export_batch_id": r.get("export_batch_id") or "",
+                            "operator": op_name,
+                        }
+                    )
+            elif act == "reject":
+                summary_cnt["rejected_count"] += 1
+                ss["rejected"] += 1
+                op["rejected"] += 1
+                if day_key in daily_map:
+                    daily_map[day_key]["rejected"] += 1
+            elif act == "skip":
+                summary_cnt["skipped_count"] += 1
+                ss["skipped"] += 1
+                if day_key in daily_map:
+                    daily_map[day_key]["skipped"] += 1
+            elif act == "rollback" and day_key in daily_map:
+                daily_map[day_key]["rolled_back"] += 1
+
+        active_app = summary_cnt["active_approved_count"]
+        landed = sum(
+            1
+            for r in rows
+            if r["action"] in {"approve", "approve_bid_down", "approve_harvest"}
+            and not r["rolled_back"]
+            and (
+                (r["executed"] and not r["dry_run"]) or str(r.get("export_batch_id") or "").strip()
+            )
+        )
+        summary = {
+            **summary_cnt,
+            "ai_adoption_rate_pct": _pct(
+                summary_cnt["approved_count"],
+                summary_cnt["approved_count"] + summary_cnt["rejected_count"],
+            ),
+            "reject_rate_pct": _pct(
+                summary_cnt["rejected_count"],
+                summary_cnt["approved_count"] + summary_cnt["rejected_count"],
+            ),
+            "rollback_rate_pct": _pct(
+                summary_cnt["rolled_back_count"], summary_cnt["approved_count"]
+            ),
+            "closure_rate_pct": _pct(landed, active_app),
+        }
+
         by_cur_out = {
             c: {
                 "currency": c,
                 "approved_count": d["approved_count"],
                 "live_executed_count": d["live_executed_count"],
-                "simulated_approved_7d": str(d["simulated_approved_7d"].quantize(q)),
-                "simulated_approved_14d": str(d["simulated_approved_14d"].quantize(q)),
-                "live_executed_7d": str(d["live_executed_7d"].quantize(q)),
-                "live_executed_14d": str(d["live_executed_14d"].quantize(q)),
-                "total_7d": str((d["simulated_approved_7d"] + d["live_executed_7d"]).quantize(q)),
-                "total_14d": str(
-                    (d["simulated_approved_14d"] + d["live_executed_14d"]).quantize(q)
+                "simulated_saved": str(quantize_currency_amount(d["simulated_saved"], c)),
+                "live_executed_saved": str(quantize_currency_amount(d["live_executed_saved"], c)),
+                "total_saved": str(
+                    quantize_currency_amount(d["simulated_saved"] + d["live_executed_saved"], c)
                 ),
             }
-            for c, d in by_cur.items()
+            for c, d in sorted(by_cur.items())
         }
-        by_site_out = {
-            k: {
-                **v,
-                "simulated_saved": str(v["simulated_saved"].quantize(q)),
-                "live_executed_saved": str(v["live_executed_saved"].quantize(q)),
-                "estimated_saved": str(v["estimated_saved"].quantize(q)),
+
+        by_ss_out = []
+        for _, v in sorted(by_ss.items()):
+            vc = str(v["currency"])
+            tot_saved = quantize_currency_amount(
+                v["simulated_saved"] + v["live_executed_saved"], vc
+            )
+            by_ss_out.append(
+                {
+                    **v,
+                    "ai_adoption_rate_pct": _pct(v["approved"], v["approved"] + v["rejected"]),
+                    "simulated_saved": str(quantize_currency_amount(v["simulated_saved"], vc)),
+                    "live_executed_saved": str(
+                        quantize_currency_amount(v["live_executed_saved"], vc)
+                    ),
+                    "total_saved": str(tot_saved),
+                }
+            )
+
+        action_labels = {
+            "approve": "确认否词",
+            "approve_bid_down": "确认降价",
+            "approve_harvest": "确认提词",
+            "reject": "驳回并保护",
+            "skip": "跳过观察",
+            "rollback": "撤销回滚",
+        }
+        tot_dec = max(summary_cnt["total_decisions"], 1)
+        action_breakdown = [
+            {
+                "action": k,
+                "label": action_labels[k],
+                "count": cnt,
+                "pct": _pct(cnt, tot_dec) if summary_cnt["total_decisions"] else "0.00",
             }
-            for k, v in by_site.items()
-        }
-        curs = list(by_cur_out.keys())
-        est_7d: str | None = (
-            by_cur_out[curs[0]]["total_7d"] if len(curs) == 1 else ("0.00" if not curs else None)
-        )
-        est_14d: str | None = (
-            by_cur_out[curs[0]]["total_14d"] if len(curs) == 1 else ("0.00" if not curs else None)
-        )
+            for k, cnt in act_counts.items()
+        ]
+
+        daily_trend = [
+            {
+                **d,
+                "saved_by_currency": {
+                    ck: str(quantize_currency_amount(cv, ck))
+                    for ck, cv in sorted(d["saved_by_currency"].items())
+                },
+            }
+            for d in daily_map.values()
+        ]
+
+        saved_candidates.sort(key=lambda x: x["spend_num"], reverse=True)
+        top_saved_terms = [
+            {k: v for k, v in it.items() if k != "spend_num"} for it in saved_candidates[:10]
+        ]
+
+        by_operator = [
+            {
+                **op,
+                "saved_by_currency": {
+                    ck: str(quantize_currency_amount(cv, ck))
+                    for ck, cv in sorted(op["saved_by_currency"].items())
+                },
+            }
+            for op in sorted(op_map.values(), key=lambda x: x["total_actions"], reverse=True)
+        ]
+
+        batches_raw = self.list_bulk_export_batches(limit=30)
+        export_batches = [
+            b
+            for b in batches_raw
+            if str(b.get("created_at") or "") >= cutoff_iso
+            and (not site_f or str(b.get("site") or "").upper() == site_f)
+            and (not store_f or str(b.get("store_id") or "default") == store_f)
+            and (
+                not restrict_stores or str(b.get("store_id") or "default") in (allowed_set or set())
+            )
+        ][:20]
+
+        bcs_raw = self.list_bad_cases(only_unexported=False)
+        bad_cases = [
+            bc
+            for bc in bcs_raw
+            if str(bc.get("created_at") or "") >= cutoff_iso
+            and (not site_f or str(bc.get("site") or "").upper() == site_f)
+        ][:30]
+
         return {
-            **counts,
-            "multi_currency": len(curs) > 1,
-            "estimated_saved_currency": curs[0]
-            if len(curs) == 1
-            else ("USD" if not curs else "MULTI"),
-            "estimated_saved_7d": est_7d,
-            "estimated_saved_14d": est_14d,
+            "window_days": win_days,
+            "site_filter": site_f or "ALL",
+            "store_filter": store_f or "ALL",
+            "summary": summary,
             "by_currency": by_cur_out,
-            "by_site": by_site_out,
+            "by_site_store": by_ss_out,
+            "action_breakdown": action_breakdown,
+            "daily_trend": daily_trend,
+            "top_saved_terms": top_saved_terms,
+            "by_operator": by_operator,
+            "export_batches": export_batches,
+            "bad_cases": bad_cases,
+            "recent_decisions": rows[:50],
         }
 
     # ---- 服务端鉴权会话与店铺权限 ----
@@ -830,3 +1419,15 @@ class PpcEnterpriseDB:
             }
             for r in rows
         ]
+
+    def delete_user_permission(self, open_id: str) -> bool:
+        if not open_id.strip():
+            return False
+        return bool(
+            self._exec(
+                "DELETE FROM user_permissions WHERE open_id = ?",
+                (open_id.strip(),),
+                fetch="rowcount",
+            )
+            > 0
+        )

@@ -248,9 +248,17 @@ def test_promo_mode_routing_and_enterprise_apis(
 
     r_home = client.get("/")
     assert r_home.status_code == 200
-    assert "Listing 合规优化" in r_home.text
+    assert "PPC 搜索词巡检" in r_home.text
     assert "FBA 断货预警" in r_home.text
-    assert "买家售后助手" in r_home.text
+    assert "工具箱总览" not in r_home.text
+    assert "买家售后助手" not in r_home.text
+    assert "Listing 合规优化" not in r_home.text
+    assert "单 SKU 毛利核算" not in r_home.text
+    assert 'href="/buyer-support"' not in r_home.text
+    assert 'href="/listing-optimizer"' not in r_home.text
+    assert 'href="/sku-profit-audit"' not in r_home.text
+    assert "更多智能助手" not in r_home.text
+    assert "规划中" not in r_home.text
 
     # 验证 40 条样本在普通模式下仍可正常聚合
     rep = parse_search_term_report(
@@ -630,7 +638,18 @@ def test_frontend_api_paths_match_backend_routes_and_no_404(
     """P0 回归门禁：index.html 中所有 apiJson/fetch 路径拼接后必须全部命中后端路由，严禁 404。"""
     import re
 
+    import agents.ad_neg_keywords.qa_assistant as qa_mod
+    import agents.ad_neg_keywords.tools_api as api_mod
+    from shared.config import WorkspaceSettings
+
     monkeypatch.setattr(ds_mod, "DEFAULT_LOGS_DIR", tmp_path)
+    offline_cfg = WorkspaceSettings(
+        primary_llm_api_key="",
+        fallback_llm_api_key="",
+        dify_dataset_api_key="",
+    )
+    monkeypatch.setattr(api_mod, "get_settings", lambda: offline_cfg)
+    monkeypatch.setattr(qa_mod, "get_settings", lambda: offline_cfg)
     html_path = (
         Path(__file__).resolve().parent.parent / "agents" / "ad_neg_keywords" / "web" / "index.html"
     )
@@ -645,10 +664,10 @@ def test_frontend_api_paths_match_backend_routes_and_no_404(
         full_path = raw_path if raw_path == "/health" else f"{api_prefix}{raw_path}"
         if "?" in full_path:
             full_path = full_path.split("?", 1)[0]
-        # 用 GET 探测 GET 路由、OPTIONS/POST 空体探测非 GET 路由，确认均不为 404
+        # 用 GET 探测 GET 路由、POST 离线 mock 体探测非 GET 路由，确认均不为 404
         r_get = client.get(full_path)
         if r_get.status_code == 405:
-            r_post = client.post(full_path, json={})
+            r_post = client.post(full_path, json={"use_llm": False, "erp_mode": "mock"})
             assert r_post.status_code != 404, f"{full_path} 返回 404"
         else:
             assert r_get.status_code != 404, f"{full_path} 返回 404"
@@ -881,3 +900,531 @@ def test_circuit_breaker_live_params_rollback_reapprove_and_promo_across_entries
     )
     assert rb_bid["executed"] is True
     assert seen_old_bids == [Decimal("1.50")]
+
+
+def test_ppc_qa_assistant_guardrail_dify_kb_and_local_fallback(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """验证 PPC 问答助手：偏题礼貌拒答、Dify 知识库命中、离线降级本地手册与 retrieve_dataset。"""
+    import httpx
+
+    import agents.ad_neg_keywords.qa_assistant as qa_mod
+    from shared.config import WorkspaceSettings
+    from shared.dify_sync.client import DifySyncClient
+
+    # 1. DifySyncClient.retrieve_dataset 请求契约验证
+    class _FakeResp:
+        def raise_for_status(self) -> None:
+            return None
+
+        def json(self) -> dict[str, object]:
+            return {
+                "records": [
+                    {
+                        "score": 0.92,
+                        "segment": {
+                            "content": "默认剔除近3天未归因数据，防止归因延迟误杀。",
+                            "document": {"name": "01_PPC业务规格与确定性规则_SPEC.md"},
+                        },
+                    }
+                ]
+            }
+
+    monkeypatch.setattr(httpx, "post", lambda *a, **kw: _FakeResp())
+    cli = DifySyncClient(dataset_api_key="dataset-test-key")
+    hits = cli.retrieve_dataset("ds_1", "归因延迟", top_k=2)
+    assert len(hits) == 1
+    assert hits[0]["document_name"] == "01_PPC业务规格与确定性规则_SPEC.md"
+
+    # 2. 偏题问题必须礼貌拒答（API 端点验证）
+    r_off = client.post(
+        "/api/v1/ad-neg-keywords/assistant/ask",
+        json={"question": "今天北京天气多少度？"},
+    )
+    assert r_off.status_code == 200
+    body_off = r_off.json()
+    assert body_off["refused"] is True
+    assert body_off["knowledge_source"] == "guardrail"
+
+    # 3. 业务问题：Dify 知识库命中时返回 dify_kb 来源与引用（不依赖真实外网 LLM）
+    monkeypatch.setattr(
+        qa_mod,
+        "get_settings",
+        lambda: WorkspaceSettings(
+            dify_dataset_api_key="dataset-test-key",
+            dify_ppc_dataset_id="ds_1",
+            primary_llm_api_key="",
+            fallback_llm_api_key="",
+        ),
+    )
+    ans_kb = qa_mod.answer_ppc_question(question="为什么归因截止日要剔除近3天？")
+    assert ans_kb.refused is False
+    assert ans_kb.knowledge_source == "dify_kb"
+    assert ans_kb.citations[0]["document_name"] == "01_PPC业务规格与确定性规则_SPEC.md"
+
+    # 4. Dify 不可用时自动降级到本地业务文档
+    monkeypatch.setattr(
+        DifySyncClient,
+        "retrieve_dataset",
+        lambda *a, **kw: (_ for _ in ()).throw(RuntimeError("Dify offline")),
+    )
+    ans_local = qa_mod.answer_ppc_question(question="烧钱词根是什么？")
+    assert ans_local.refused is False
+    assert ans_local.knowledge_source == "local_fallback"
+    assert len(ans_local.citations) >= 1
+
+
+def test_enterprise_review_dashboard_and_exports(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """验证企业级多维复盘接口：多币种隔离、采纳率/闭环率、Top 止损、站点筛选与 CSV/MD 导出。"""
+    monkeypatch.setattr(ds_mod, "DEFAULT_LOGS_DIR", tmp_path)
+    store = DecisionStore(base_dir=tmp_path)
+
+    # 录入 US(模拟批准+Bulk导出)、US(驳回)、DE(实执行) 三条样本
+    r1 = client.post(
+        "/api/v1/ad-neg-keywords/decisions/action",
+        json={
+            "action": "approve",
+            "card_id": "c_rev_1",
+            "item_id": "neg_01",
+            "search_term": "ipad case",
+            "campaign_id": "CMP-US-1",
+            "site": "US",
+            "store_id": "store_a",
+            "spend_7d": "49.30",
+            "currency": "USD",
+            "dry_run": True,
+        },
+    )
+    assert r1.status_code == 200
+    dec1_id = int(r1.json()["decision_id"])
+    store.db.record_bulk_export_batch(
+        store_id="store_a",
+        site="US",
+        card_id="c_rev_1",
+        operator_name="运营A",
+        export_mode="exclude_rejected",
+        row_count=1,
+        decision_ids=[dec1_id],
+        csv_filename="bulk_us.csv",
+    )
+
+    r2 = client.post(
+        "/api/v1/ad-neg-keywords/decisions/action",
+        json={
+            "action": "reject",
+            "card_id": "c_rev_1",
+            "item_id": "neg_02",
+            "search_term": "wireless earbuds",
+            "campaign_id": "CMP-US-1",
+            "site": "US",
+            "store_id": "store_a",
+            "spend_7d": "12.00",
+            "currency": "USD",
+            "reason_note": "核心大词误判",
+        },
+    )
+    assert r2.status_code == 200
+
+    store.db.insert_decision(
+        {
+            "card_id": "c_rev_2",
+            "item_id": "neg_01",
+            "store_id": "store_b",
+            "site": "DE",
+            "action_category": "negative",
+            "action": "approve",
+            "operator": "运营B",
+            "search_term": "hundefutter",
+            "campaign_id": "CMP-DE-1",
+            "spend_7d": "33.60",
+            "currency": "EUR",
+            "dry_run": False,
+            "executed": True,
+            "execution_status": "executed",
+        }
+    )
+
+    rv_all = client.get("/api/v1/ad-neg-keywords/enterprise/review?days=14")
+    assert rv_all.status_code == 200
+    d_all = rv_all.json()
+    assert d_all["summary"]["approved_count"] == 2
+    assert d_all["summary"]["rejected_count"] == 1
+    assert d_all["summary"]["ai_adoption_rate_pct"] == "66.67"
+    assert d_all["summary"]["closure_rate_pct"] == "100.00"
+    assert d_all["by_currency"]["USD"]["simulated_saved"] == "49.30"
+    assert d_all["by_currency"]["EUR"]["live_executed_saved"] == "33.60"
+    assert d_all["top_saved_terms"][0]["search_term"] == "ipad case"
+    assert len(d_all["export_batches"]) == 1
+    assert len(d_all["bad_cases"]) == 1
+
+    # 按站点筛选只看 DE
+    rv_de = client.get("/api/v1/ad-neg-keywords/enterprise/review?days=14&site=DE")
+    assert rv_de.status_code == 200
+    assert list(rv_de.json()["by_currency"].keys()) == ["EUR"]
+
+    # 导出 Markdown 周报与 UTF-8-SIG CSV 台账
+    exp_md = client.get("/api/v1/ad-neg-keywords/enterprise/review/export?format=md&days=14")
+    assert exp_md.status_code == 200
+    assert "止损 Top 5" in exp_md.text
+    assert "ipad case" in exp_md.text
+
+    exp_csv = client.get("/api/v1/ad-neg-keywords/enterprise/review/export?format=csv&days=14")
+    assert exp_csv.status_code == 200
+    assert "bulk_us.csv" in exp_csv.text or "hundefutter" in exp_csv.text
+
+
+def test_enterprise_settings_schedule_routing_permissions_and_diagnostics(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """验证企业级设置中心：熔断阈值生效、调度配置读写与校验、路由删除、成员权限增删与脱敏自检。"""
+    monkeypatch.setattr(ds_mod, "DEFAULT_LOGS_DIR", tmp_path)
+
+    # 1. 保存扩展策略（含自定义熔断阈值 15%），并验证审批接口实时使用该熔断上限
+    r_strat = client.put(
+        "/api/v1/ad-neg-keywords/enterprise/strategy",
+        headers={"X-Operator-Role": "manager"},
+        json={
+            "strategy_preset": "profit",
+            "breaker_spend_share_pct": "15.00",
+            "breaker_max_bid_down_pct": "20.00",
+            "default_target_acos_pct": "20.00",
+            "updated_by": "组长",
+        },
+    )
+    assert r_strat.status_code == 200
+    assert r_strat.json()["breaker_spend_share_pct"] == "15.00"
+
+    r_cb_block = client.post(
+        "/api/v1/ad-neg-keywords/decisions/action",
+        headers={"X-Operator-Role": "operator"},
+        json={
+            "action": "approve",
+            "item_id": "neg_01",
+            "search_term": "expensive term",
+            "spend_share_pct": "18.00",
+            "site": "US",
+        },
+    )
+    assert r_cb_block.status_code == 403
+    assert "15.00%" in r_cb_block.json()["detail"]
+
+    # 2. 每日调度配置读写与非法时间拦截
+    r_bad_sch = client.put(
+        "/api/v1/ad-neg-keywords/enterprise/schedule",
+        headers={"X-Operator-Role": "manager"},
+        json={"run_time": "25:99", "sites": ["US"]},
+    )
+    assert r_bad_sch.status_code == 422
+
+    r_sch = client.put(
+        "/api/v1/ad-neg-keywords/enterprise/schedule",
+        headers={"X-Operator-Role": "manager"},
+        json={
+            "enabled": True,
+            "run_time": "09:15",
+            "timezone": "Asia/Shanghai",
+            "sites": ["US", "JP"],
+            "erp_mode": "mock",
+            "use_llm": True,
+            "live_push": False,
+        },
+    )
+    assert r_sch.status_code == 200
+    assert r_sch.json()["run_time"] == "09:15"
+    assert client.get("/api/v1/ad-neg-keywords/enterprise/schedule").json()["sites"] == ["US", "JP"]
+
+    # 3. 多店铺路由新增与删除
+    r_rt = client.post(
+        "/api/v1/ad-neg-keywords/enterprise/routing",
+        headers={"X-Operator-Role": "manager"},
+        json={
+            "store_id": "store_x",
+            "site": "US",
+            "scope_key": "*",
+            "owner_name": "张三",
+            "feishu_chat_id": "oc_test_x",
+        },
+    )
+    assert r_rt.status_code == 200
+    rt_id = r_rt.json()["id"]
+    r_rt_del = client.delete(
+        f"/api/v1/ad-neg-keywords/enterprise/routing/{rt_id}",
+        headers={"X-Operator-Role": "manager"},
+    )
+    assert r_rt_del.status_code == 200 and r_rt_del.json()["deleted"] is True
+
+    # 4. 团队成员权限增、查、删
+    r_pm = client.post(
+        "/api/v1/ad-neg-keywords/auth/permissions",
+        headers={"X-Operator-Role": "admin"},
+        json={
+            "open_id": "ou_test_member",
+            "user_name": "李四",
+            "role": "operator",
+            "allowed_stores": ["store_a"],
+        },
+    )
+    assert r_pm.status_code == 200
+    r_pm_list = client.get(
+        "/api/v1/ad-neg-keywords/auth/permissions",
+        headers={"X-Operator-Role": "manager"},
+    )
+    assert r_pm_list.status_code == 200
+    assert any(p["open_id"] == "ou_test_member" for p in r_pm_list.json()["items"])
+    r_pm_del = client.delete(
+        "/api/v1/ad-neg-keywords/auth/permissions/ou_test_member",
+        headers={"X-Operator-Role": "manager"},
+    )
+    assert r_pm_del.status_code == 200
+
+    # 5. 系统自检返回脱敏状态且不泄露任何真实密钥
+    r_diag = client.get("/api/v1/ad-neg-keywords/enterprise/system-status")
+    assert r_diag.status_code == 200
+    diag_txt = r_diag.text
+    assert "api_key" not in diag_txt
+    assert "app_secret" not in diag_txt
+    assert "scheduler" in r_diag.json()
+
+
+def test_ngram_analyzer_filters_single_term_fixes_decimal_and_protects_roots() -> None:
+    """验证烧钱词根：剔除单条大词刷屏、修复小数规格分词、2-gram 覆盖去重与品牌/白名单保护。"""
+    terms = [
+        # 单条 30 点击零单大词：应由「建议否词」处理，默认不应拆成烧钱词根刷屏
+        AggregatedSearchTerm(
+            site="US",
+            currency="USD",
+            campaign_name="CMP-SINGLE",
+            asin="B0SINGLE",
+            customer_search_term="ipad keyboard case 10th generation",
+            clicks=30,
+            spend=Decimal("49.30"),
+            orders_7d=0,
+        ),
+        # 跨 2 个零单词包含 3.5mm 规格词：应保留 3.5mm，且不产生 5mm；
+        # 当 1-gram 'wired' 与 2-gram 'wired 3.5mm' 覆盖完全相同词集时，仅保留更精准的 2-gram
+        AggregatedSearchTerm(
+            site="US",
+            currency="USD",
+            campaign_name="CMP-A",
+            asin="B0ASIN1",
+            customer_search_term="wired 3.5mm jack adapter",
+            clicks=3,
+            spend=Decimal("4.20"),
+            orders_7d=0,
+        ),
+        AggregatedSearchTerm(
+            site="US",
+            currency="USD",
+            campaign_name="CMP-B",
+            asin="B0ASIN2",
+            customer_search_term="wired 3.5mm cable audio",
+            clicks=3,
+            spend=Decimal("4.80"),
+            orders_7d=0,
+        ),
+        # 自有品牌词 soundwave 与白名单词根 cheap 应被保护排除
+        AggregatedSearchTerm(
+            site="US",
+            currency="USD",
+            campaign_name="CMP-A",
+            asin="B0ASIN1",
+            customer_search_term="soundwave cheap case",
+            clicks=3,
+            spend=Decimal("3.00"),
+            orders_7d=0,
+        ),
+        AggregatedSearchTerm(
+            site="US",
+            currency="USD",
+            campaign_name="CMP-B",
+            asin="B0ASIN2",
+            customer_search_term="soundwave cheap cover",
+            clicks=3,
+            spend=Decimal("3.00"),
+            orders_7d=0,
+        ),
+    ]
+    findings = analyze_ngram_waste(
+        terms,
+        protected_terms={"soundwave"},
+        whitelisted_entries={("", "cheap")},
+    )
+    grams = {f.ngram: f for f in findings}
+
+    assert "ipad" not in grams
+    assert "ipad keyboard" not in grams
+    assert "10th generation" not in grams
+    assert "5mm" not in grams
+    assert "soundwave" not in grams
+    assert "cheap" not in grams
+
+    assert "wired 3.5mm" in grams
+    assert "wired" not in grams  # 与 wired 3.5mm 命中完全相同的 zero_terms，应被去重
+    assert "3.5mm" not in grams
+    f_wired = grams["wired 3.5mm"]
+    assert f_wired.campaigns == ["CMP-A", "CMP-B"]
+    assert f_wired.asins == ["B0ASIN1", "B0ASIN2"]
+    assert f_wired.total_spend == Decimal("9.00")
+    assert f_wired.spend_share_pct == Decimal("14.00")
+
+
+def test_ngram_approval_bulk_export_and_rollback_closure(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """验证烧钱词根审批 -> Bulk 多活动拆分导出 -> 撤销剔除 -> 驳回写白名单全闭环。"""
+    import agents.ad_neg_keywords.decision_store as ds_mod
+
+    monkeypatch.setattr(ds_mod, "DEFAULT_LOGS_DIR", tmp_path)
+
+    card_id = "ppc_US_ngram_closure"
+    # 1. 确认词组否定（跨 CMP-A, CMP-B 两个活动）
+    r_app = client.post(
+        "/api/v1/ad-neg-keywords/decisions/action",
+        json={
+            "action": "approve",
+            "card_id": card_id,
+            "item_id": "ngram_01",
+            "search_term": "wired 3.5mm",
+            "match_type": "NEGATIVE_PHRASE",
+            "campaign_id": "CMP-A,CMP-B",
+            "asin": "B0ASIN1,B0ASIN2",
+            "spend_7d": "9.00",
+            "orders_7d": 0,
+            "spend_share_pct": "10.00",
+            "currency": "USD",
+            "site": "US",
+            "store_id": "default",
+            "dry_run": True,
+        },
+    )
+    assert r_app.status_code == 200
+    dec_id = r_app.json()["decision_id"]
+    assert dec_id is not None
+
+    drafts_payload = [
+        {
+            "product": "Sponsored Products",
+            "entity": "Campaign Negative Keyword",
+            "operation": "Create",
+            "campaign_name": "CMP-A",
+            "ad_group_name": "",
+            "keyword_or_asin_text": "wired 3.5mm",
+            "match_type": "Negative Phrase",
+            "bid_change_note": "",
+            "reason": "烧钱词根词组否定",
+        },
+        {
+            "product": "Sponsored Products",
+            "entity": "Campaign Negative Keyword",
+            "operation": "Create",
+            "campaign_name": "CMP-B",
+            "ad_group_name": "",
+            "keyword_or_asin_text": "wired 3.5mm",
+            "match_type": "Negative Phrase",
+            "bid_change_note": "",
+            "reason": "烧钱词根词组否定",
+        },
+    ]
+
+    # 2. approved_only 与 exclude_rejected 均应导出 2 行并关联批次
+    for mode in ("approved_only", "exclude_rejected"):
+        r_exp = client.post(
+            "/api/v1/ad-neg-keywords/bulk/export",
+            json={
+                "card_id": card_id,
+                "site": "US",
+                "store_id": "default",
+                "export_mode": mode,
+                "drafts": drafts_payload,
+            },
+        )
+        assert r_exp.status_code == 200
+        assert r_exp.headers["X-Export-Row-Count"] == "2"
+        assert "Negative Phrase" in r_exp.text
+        assert "CMP-A" in r_exp.text and "CMP-B" in r_exp.text
+
+    batches = client.get("/api/v1/ad-neg-keywords/bulk/batches").json()["items"]
+    assert batches and batches[0]["row_count"] == 2
+
+    # 3. 撤销后再次导出（即使 exclude_rejected）应剔除已撤销词根
+    r_rb = client.post(
+        f"/api/v1/ad-neg-keywords/decisions/{dec_id}/rollback",
+        params={"dry_run": "true"},
+    )
+    assert r_rb.status_code == 200
+    r_exp_after_rb = client.post(
+        "/api/v1/ad-neg-keywords/bulk/export",
+        json={
+            "card_id": card_id,
+            "site": "US",
+            "store_id": "default",
+            "export_mode": "exclude_rejected",
+            "drafts": drafts_payload,
+        },
+    )
+    assert r_exp_after_rb.status_code == 200
+    assert r_exp_after_rb.headers["X-Export-Row-Count"] == "0"
+
+    # 4. 驳回词根写入白名单，二次分析不再预警
+    r_rej = client.post(
+        "/api/v1/ad-neg-keywords/decisions/action",
+        json={
+            "action": "reject",
+            "card_id": card_id,
+            "item_id": "ngram_02",
+            "search_term": "cheap plastic",
+            "match_type": "NEGATIVE_PHRASE",
+            "campaign_id": "",
+            "spend_7d": "8.70",
+            "orders_7d": 0,
+            "site": "US",
+            "store_id": "default",
+            "dry_run": True,
+        },
+    )
+    assert r_rej.status_code == 200
+    wl_entries = ds_mod.DecisionStore(tmp_path).db.get_active_whitelist_entries(
+        "US", store_id="default"
+    )
+    assert ("", "cheap plastic") in wl_entries
+
+    findings_after = analyze_ngram_waste(
+        [
+            AggregatedSearchTerm(
+                site="US",
+                currency="USD",
+                campaign_name="CMP-A",
+                customer_search_term="cheap plastic earbuds",
+                clicks=3,
+                spend=Decimal("4.50"),
+                orders_7d=0,
+            ),
+            AggregatedSearchTerm(
+                site="US",
+                currency="USD",
+                campaign_name="CMP-B",
+                customer_search_term="cheap plastic earphones",
+                clicks=3,
+                spend=Decimal("4.20"),
+                orders_7d=0,
+            ),
+        ],
+        whitelisted_entries=wl_entries,
+    )
+    assert all(f.ngram != "cheap plastic" for f in findings_after)
+
+
+def test_ngram_frontend_contract() -> None:
+    """验证前端工作台包含烧钱词根审批按钮、合并 Bulk 导出及撤销状态同步。"""
+    html = Path("agents/ad_neg_keywords/web/index.html").read_text(encoding="utf-8")
+    assert "确认词组否定" in html
+    assert "ngram-tbody" in html
+    assert "approvedNgramDrafts" in html
+    assert "updateExportButton" in html
+    assert "data-rb-item" in html
+
+
+
+

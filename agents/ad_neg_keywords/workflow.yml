@@ -60,8 +60,16 @@ workflow:
                 - live
                 - mock
               required: false
+            - variable: store_id
+              label: "店铺编号（选填，默认 default）"
+              type: text-input
+              required: false
             - variable: offline_csv_text
               label: "离线报表内容（选填，ERP 维护时直接粘贴 CSV 文本保底）"
+              type: paragraph
+              required: false
+            - variable: precomputed_json
+              label: "预计算巡检结果 JSON（工作台透传防递归，人工运行留空）"
               type: paragraph
               required: false
             - variable: payload_text
@@ -88,12 +96,18 @@ workflow:
               - key: "site"
                 type: "text"
                 value: "{{#start_node.marketplace#}}"
+              - key: "store_id"
+                type: "text"
+                value: "{{#start_node.store_id#}}"
               - key: "erp_mode"
                 type: "text"
                 value: "{{#start_node.erp_mode#}}"
               - key: "offline_csv_text"
                 type: "text"
                 value: "{{#start_node.offline_csv_text#}}"
+              - key: "precomputed_json"
+                type: "text"
+                value: "{{#start_node.precomputed_json#}}"
               - key: "notes"
                 type: "text"
                 value: "{{#start_node.payload_text#}}"
@@ -119,7 +133,7 @@ workflow:
           title: "早会行动摘要归纳"
           desc: "严格基于确定性内核返回 JSON 生成中文早会行动摘要，禁止修改任何数值"
           model:
-            provider: openai
+            provider: langgenius/deepseek/deepseek
             name: deepseek-flash
             mode: chat
             completion_params:

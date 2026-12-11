@@ -45,6 +45,11 @@
   - `harvest_max_acos_pct`: `15.00%`（`AUTO` 自动广告跑出的高转化低 ACOS 长尾词即使触发归因延迟提醒也允许正常提词拓词，不阻塞拓词）
   - `bid_down_warning_ratio`: `0.85`（达到目标 ACOS 的 85% 及以上触发高 ACOS 降价观察，覆盖接近目标线的高点击词）
   - `default_bid_down_pct`: `-15%`
+- **BR-007（2026-12-11 企业级 PPC 能力升级规则）**：
+  - **真实后台表与 Summary 汇总表保护**：支持 `Advertised ASIN/SKU`（含德/日/中别名）、美站英文月份日期（`Dec 06, 2026`）与 ISO `T` 时间戳、欧站整数逗号清洗（`12,00` → `12`、`1,5` 报错）；无 `Date` 列但含 `Start Date`/`End Date` 的汇总表自动识别并在覆盖近 72h 未归因期时输出防误杀告警。
+  - **动态 CPA 双因子止损 + RPC 阻尼调价**：有售价属性卡时计算 `target_cpa = selling_price * target_acos_pct / 100`，零单词须同时满足点击与 `spend >= target_cpa * spend_stop_multiplier`（高客单防误杀）；有出单高 ACOS 词按 `rpc = sales_7d / clicks`、`formula_target_bid = rpc * target_acos_pct / 100` 结合点击置信度阻尼计算确定性降幅（限幅 `[-30%, -5%]`），日元 `JPY` 竞价按整数且最低 `2 JPY` 量化；非精准组高 ACOS 词提示单提精准控价 + 原组隔离。
+  - **自有品牌词/出单词/ASIN 零误杀硬护栏**：品牌词按词边界匹配且无论是否出单严禁否定；LLM 后置确定性护栏拦截对 `orders_7d > 0` 或归因保护词的否词幻觉；严格 10 位 ASIN 校验，ASIN 否定一律生成 `Negative Product Targeting` / `Campaign Negative Product Targeting`（`asin="B0XXXXXXXX"`），严禁词组否定与 `Campaign Negative Keyword`。
+  - **严格连续 N-gram + 跨活动 Exact 查重 + 双格式 Bulk 导出 + 真实 ROI**：N-gram 在原始连续词序列上滑动窗口（杜绝伪连续 2-gram，保留 `usb c`/`for kids` 与日文切分，支持极高 ACOS 劣质词根）；拓词自动跨活动查重既有 `EXACT` 并支持可选原组 `Negative Exact` 隔离；支持 `amazon_bulk_v2` 官方 12 列与 `audit_draft` 中文复核双格式及 CSV 公式注入 `'` 转义；ROI 对降价按幅度核算且对同卡片已被 N-gram 覆盖的零单词去重防虚增。
 
 ---
 
@@ -52,8 +57,11 @@
 - **Python 确定性层（`agents/ad_neg_keywords/tools_api.py`）**：
   - `POST /api/v1/ad-neg-keywords/inspect/upload`：离线 CSV/XLSX 上传保底巡检入口
   - `POST /api/v1/ad-neg-keywords/inspect/erp`：合规 ERP 拉数巡检入口（支持 `mock` / `live`）
-  - `POST /api/v1/ad-neg-keywords/inspect/bulk-csv`：导出亚马逊 Bulk 否定/加词草稿 CSV
-  - `POST /api/v1/ad-neg-keywords/actions/apply`：执行草稿（默认 `dry_run=True` + 幂等键）
+  - `POST /api/v1/ad-neg-keywords/inspect/bulk-csv` & `POST /api/v1/ad-neg-keywords/bulk/export`：双格式（`amazon_bulk_v2` / `audit_draft`）导出亚马逊 Bulk 草稿 CSV（默认 `safe_or_approved` 熔断安全过滤 + CSV 公式注入转义）
+  - `POST /api/v1/ad-neg-keywords/feishu/push-card`：基于已有 `card_id` 快照与当前已审状态直接推送飞书卡片（不重跑 LLM）
+  - `POST /api/v1/ad-neg-keywords/decisions/action` & `POST /api/v1/ad-neg-keywords/actions/apply`：服务端快照强校验二次熔断 + 审计落库 + 默认 `dry_run=True`
+  - `POST /api/v1/ad-neg-keywords/decisions/{id}/rollback`：实盘记录 `dry_run=True` 仅预览不锁死 `rolled_back=1`，实盘 ERP 撤销失败保持可重试，支持多活动 N-gram 逐活动回滚与快照/白名单状态同步恢复
+  - `POST /api/v1/ad-neg-keywords/inspect/dify`：Dify 统一入口（生产鉴权、`precomputed_json` 防递归透传、Top 50 高优先级裁剪）
 - **LLM 层职责（`semantic_classifier.py`）**：
   - 仅接收预过滤后的候选词 + 对应 ASIN 商品属性卡（材质、规格、明确不兼容点、自家品牌词、竞品词），输出分类决策（`精准否定`/`词组否定`/`降价观察`/`提词拓词`/`暂不处理`）、中文理由及小语种直译。
 

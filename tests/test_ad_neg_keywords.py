@@ -467,15 +467,32 @@ def test_decision_store_approve_reject_skip_and_dedup(tmp_path: Path) -> None:
 
 
 def test_enterprise_frontend_homepage_serves_chinese_ui() -> None:
-    """验证 GET / 返回 100% 全中文企业级前端工作台页面。"""
-    resp = client.get("/")
-    assert resp.status_code == 200
-    assert "text/html" in resp.headers.get("content-type", "")
-    html = resp.text
-    assert "跨境 AI 工具箱" in html
-    assert "亚马逊 PPC 搜索词智能巡检与审批工作台" in html
-    assert "确认否词" in html
-    assert "导出 Bulk 草稿表" in html
+    """验证 GET /、/ppc、/ad-neg-keywords 均返回 PPC 工作台，且已移除其余 Agent 与总览。"""
+    for ppc_path in ("/", "/ppc", "/ad-neg-keywords"):
+        resp = client.get(ppc_path)
+        assert resp.status_code == 200
+        assert "text/html" in resp.headers.get("content-type", "")
+        html = resp.text
+        assert "跨境 AI 工具箱" in html
+        assert '<h1 class="page-title">PPC 搜索词巡检</h1>' in html
+        assert 'href="/fba-stock-alert"' in html
+        assert "确认否词" in html
+        assert "导出 Bulk 草稿表" in html
+        for removed in (
+            "工具箱总览",
+            "/buyer-support",
+            "/listing-optimizer",
+            "/sku-profit-audit",
+        ):
+            assert removed not in html
+
+    for removed_route in (
+        "/toolbox",
+        "/buyer-support",
+        "/listing-optimizer",
+        "/sku-profit-audit",
+    ):
+        assert client.get(removed_route).status_code == 404
 
 
 def test_web_decision_action_and_recent_logs(tmp_path: Path, monkeypatch: object) -> None:

@@ -19,8 +19,13 @@ if str(WORKSPACE_ROOT) not in sys.path:
     sys.path.insert(0, str(WORKSPACE_ROOT))
 
 from agents.ad_neg_keywords.daily_job import run_daily_inspection  # noqa: E402
-from agents.ad_neg_keywords.enterprise_service import send_ops_alert  # noqa: E402
-from shared.config import WorkspaceSettings, get_settings  # noqa: E402
+from agents.ad_neg_keywords.decision_store import DecisionStore  # noqa: E402
+from agents.ad_neg_keywords.enterprise_service import (  # noqa: E402
+    ScheduleConfigModel,
+    get_schedule_config,
+    send_ops_alert,
+)
+from shared.config import WorkspaceSettings  # noqa: E402
 
 DEFAULT_LOCK_PATH = Path(__file__).resolve().parent / "outputs" / ".scheduler_last_run.json"
 _HHMM_RE = re.compile(r"^(\d{1,2}):(\d{2})$")
@@ -75,6 +80,20 @@ def _completed_sites_for_date(lock_path: Path, date_str: str) -> set[str]:
     return {str(s).upper() for s in comp if str(s).strip()} if isinstance(comp, list) else {"*"}
 
 
+def _resolve_schedule(settings: WorkspaceSettings | None) -> ScheduleConfigModel:
+    if settings is None:
+        return get_schedule_config(DecisionStore().db)
+    return ScheduleConfigModel(
+        enabled=settings.ppc_daily_schedule_enabled,
+        run_time=settings.ppc_daily_run_time,
+        timezone=settings.ppc_daily_timezone,
+        sites=parse_sites_csv(settings.ppc_daily_sites),
+        erp_mode=settings.ppc_daily_erp_mode,
+        use_llm=settings.ppc_daily_use_llm,
+        live_push=settings.ppc_daily_live_push,
+    )
+
+
 def run_scheduled_cycle(
     *,
     settings: WorkspaceSettings | None = None,
@@ -85,12 +104,12 @@ def run_scheduled_cycle(
     runner: Callable[..., list[dict[str, Any]]] = run_daily_inspection,
 ) -> dict[str, Any]:
     """执行单次调度周期（含当日幂等防重锁与部分失败同日重试）。"""
-    cfg = settings or get_settings()
-    tz = ZoneInfo(cfg.ppc_daily_timezone)
+    sched_cfg = _resolve_schedule(settings)
+    tz = ZoneInfo(sched_cfg.timezone)
     current = now.astimezone(tz) if now is not None else datetime.now(tz)
     today_str = current.date().isoformat()
     resolved_lock = lock_path or DEFAULT_LOCK_PATH
-    sites = parse_sites_csv(cfg.ppc_daily_sites)
+    sites = list(sched_cfg.sites)
     done_today = _completed_sites_for_date(resolved_lock, today_str)
 
     if not force:
@@ -105,11 +124,11 @@ def run_scheduled_cycle(
     else:
         pending = list(sites)
 
-    live_push = (not dry_run_override) if dry_run_override is not None else cfg.ppc_daily_live_push
+    live_push = (not dry_run_override) if dry_run_override is not None else sched_cfg.live_push
     results = runner(
         sites=pending,
-        erp_mode=cfg.ppc_daily_erp_mode,
-        use_llm=cfg.ppc_daily_use_llm,
+        erp_mode=sched_cfg.erp_mode,
+        use_llm=sched_cfg.use_llm,
         push_feishu=True,
         live_push=live_push,
     )
@@ -171,13 +190,13 @@ def serve_forever(
     retry_backoff_seconds: float = 300.0,
 ) -> None:
     """常驻调度循环：按配置时区与每日时间定时触发，支持失败同日重试与优雅退出。"""
-    cfg = settings or get_settings()
-    if not cfg.ppc_daily_schedule_enabled:
+    if settings is not None and not settings.ppc_daily_schedule_enabled:
         print("[PPC Scheduler] PPC_DAILY_SCHEDULE_ENABLED=false，调度器未启用并安全退出。")
         return
-    tz, (hour, minute) = ZoneInfo(cfg.ppc_daily_timezone), parse_hhmm(cfg.ppc_daily_run_time)
+    init_sched = _resolve_schedule(settings)
+    tz, (hour, minute) = ZoneInfo(init_sched.timezone), parse_hhmm(init_sched.run_time)
     sites, resolved_lock, running = (
-        parse_sites_csv(cfg.ppc_daily_sites),
+        list(init_sched.sites),
         lock_path or DEFAULT_LOCK_PATH,
         True,
     )
@@ -189,25 +208,29 @@ def serve_forever(
     signal.signal(signal.SIGINT, _stop)
     signal.signal(signal.SIGTERM, _stop)
 
-    def _get_now() -> datetime:
-        dt = now_fn() if now_fn else datetime.now(tz)
-        return dt.astimezone(tz) if dt.tzinfo else dt.replace(tzinfo=tz)
+    def _get_now(cur_tz: ZoneInfo) -> datetime:
+        dt = now_fn() if now_fn else datetime.now(cur_tz)
+        return dt.astimezone(cur_tz) if dt.tzinfo else dt.replace(tzinfo=cur_tz)
 
-    now = _get_now()
+    now = _get_now(tz)
     done = _completed_sites_for_date(resolved_lock, now.date().isoformat())
     nxt = next_run_datetime(
         now, hour, minute, already_ran_today=("*" in done or all(s in done for s in sites))
     )
     print(
-        f"[PPC Scheduler] 已启动 | 时区={cfg.ppc_daily_timezone} | "
-        f"每日时间={cfg.ppc_daily_run_time} | 站点={','.join(sites)} | 下次推送={nxt.isoformat()}",
+        f"[PPC Scheduler] 已启动 | 启用={init_sched.enabled} | 时区={init_sched.timezone} | "
+        f"每日时间={init_sched.run_time} | 站点={','.join(sites)} | 下次推送={nxt.isoformat()}",
         flush=True,
     )
 
     loops, last_attempt = 0, None
     while running and (max_loops is None or loops < max_loops):
         loops += 1
-        now = _get_now()
+        cur_sched = _resolve_schedule(settings)
+        tz = ZoneInfo(cur_sched.timezone)
+        hour, minute = parse_hhmm(cur_sched.run_time)
+        sites = list(cur_sched.sites)
+        now = _get_now(tz)
         done = _completed_sites_for_date(resolved_lock, now.date().isoformat())
         eff_done = set(sites) if "*" in done else done
         in_backoff = (
@@ -215,13 +238,15 @@ def serve_forever(
             and last_attempt.date() == now.date()
             and (now - last_attempt).total_seconds() < retry_backoff_seconds
         )
-        if not in_backoff and should_run_now(
-            now, hour, minute, completed_sites=eff_done, target_sites=sites
+        if (
+            cur_sched.enabled
+            and not in_backoff
+            and should_run_now(now, hour, minute, completed_sites=eff_done, target_sites=sites)
         ):
             last_attempt = now
             try:
                 res = run_scheduled_cycle(
-                    settings=cfg, now=now, lock_path=resolved_lock, runner=runner
+                    settings=settings, now=now, lock_path=resolved_lock, runner=runner
                 )
                 print(
                     f"[PPC Scheduler] 执行完成: {json.dumps(res, ensure_ascii=False)}", flush=True
@@ -230,9 +255,9 @@ def serve_forever(
                 send_ops_alert(
                     title="每日 PPC 调度循环异常",
                     detail=str(exc),
-                    dry_run=not cfg.ppc_daily_live_push,
+                    dry_run=not cur_sched.live_push,
                 )
-            now = _get_now()
+            now = _get_now(tz)
             done = _completed_sites_for_date(resolved_lock, now.date().isoformat())
             eff_done = set(sites) if "*" in done else done
 
@@ -255,19 +280,18 @@ def main() -> None:
     parser.add_argument("--dry-run", action="store_true")
     parser.add_argument("--force", action="store_true")
     args = parser.parse_args()
-    cfg = get_settings()
     if args.run_now:
         print(
             json.dumps(
                 run_scheduled_cycle(
-                    settings=cfg, force=args.force, dry_run_override=True if args.dry_run else None
+                    settings=None, force=args.force, dry_run_override=True if args.dry_run else None
                 ),
                 ensure_ascii=False,
                 indent=2,
             )
         )
         return
-    serve_forever(settings=cfg)
+    serve_forever(settings=None)
 
 
 if __name__ == "__main__":
