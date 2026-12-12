@@ -1,6 +1,6 @@
 # PROGRESS.md — 已完成功能与当前开发状态
 
-> 最后核对时间：2026-12-12 04:46
+> 最后核对时间：2026-12-12 14:27
 
 ## 1. 已完成并通过单元测试/Mock 验证的功能
 
@@ -13,7 +13,7 @@
 - [x] `shared/api_entry.py`：统一 FastAPI 入口（`/`、`/ppc`、`/ad-neg-keywords` 直达 PPC 搜索词巡检；`/fba-stock-alert`、`/fba-stock-alert/coverage` 服务 FBA 断货预警；`/api/v1/workspace/toolbox-summary` 返回双 Agent 摘要；`/api/v1/workspace/auth-context`），支持白色 / 黑色双背景色切换。
 - [x] `shared/dify_sync/client.py` & 本地 Dify 1.20.0 编排：PPC 与 FBA 已接入本地 Dify（`http://localhost`）工作流并支持 `strip_think_tags`。
 - [x] `shared/enterprise_auth.py`：统一服务端 RBAC / 飞书 SSO Session 鉴权与 `filter_by_allowed_stores` 店铺级隔离。
-- [x] `shared/multimodal/vision.py`：Pillow 13.0.0 图片压缩转 Base64 JPEG 与 VLM 多模态看图分析工具模块。
+- [x] `shared/llm.py`：公共主备大模型客户端（统一 API Key 校验、OpenAI 兼容接口调用、故障秒切与 `<think>` 清洗），由 PPC 与 FBA 问答助手共用。
 - [x] `shared/multi_agent_scheduler.py`：FBA 断货预警跨平台定时调度器（支持 `dry_run` 与状态去重）。
 
 ### 1.2 场景一：亚马逊 PPC 搜索词巡检（`agents/ad_neg_keywords/`）
@@ -44,7 +44,7 @@
 ## 3. 当前待确认与未完成状态
 
 - **Git 状态**：已按 `shared`、`ad_neg_keywords`、`fba_stock_alert`、`AGENTS.md + .agent` 拆分为 4 个干净提交，变基同步远端 `origin/main` 后推送至 GitHub（`.env`、`logs/`、`outputs/` 等敏感与运行产物均未入库）。
-- **质量门禁状态（2026-12-12 04:46 最新实测）**：
+- **质量门禁状态（2026-12-12 13:29 最新实测）**：
   - `.\.venv\Scripts\ruff.exe check .` → `All checks passed!`（0 error）
-  - `.\.venv\Scripts\mypy.exe shared agents` → `Success: no issues found in 53 source files`（0 issue）
-  - `.\.venv\Scripts\pytest.exe -q` → **109 passed**（100% passed，聚焦双 Agent 核心全量用例）
+  - `.\.venv\Scripts\mypy.exe shared agents` → `Success: no issues found in 51 source files`（0 issue）
+- [x] `.\.venv\Scripts\pytest.exe -q` → **113 passed**（100% passed，含商品属性卡在线维护/CSV+XLSX+MD 导入、二级审批转交固定主管私聊与双 Agent 全量用例）
