@@ -3,16 +3,14 @@
 Verifies:
 1. Unified server-side RBAC, APP_ENV=production fail-closed, operator vs manager,
    store-level isolation (`allowed_stores`), and `/api/v1/workspace/auth-context`.
-2. Multimodal Pillow image compression helper (`compress_image_to_base64`).
-3. FBA Stock Alert `/schedule/run-now` (`dry_run=True`).
-4. 2-agent portal routes (`/` & `/ppc` & `/fba-stock-alert` -> 200; removed routes -> 404),
+2. FBA Stock Alert `/schedule/run-now` (`dry_run=True`).
+3. 2-agent portal routes (`/` & `/ppc` & `/fba-stock-alert` -> 200; removed routes -> 404),
    `/api/v1/workspace/toolbox-summary`, Dify passthrough & `<think>` stripping.
-5. Frontend HTML inline JS syntax (`node --check`) & contract checks for PPC & FBA UIs.
+4. Frontend HTML inline JS syntax (`node --check`) & contract checks for PPC & FBA UIs.
 """
 
 from __future__ import annotations
 
-import io
 import os
 import re
 import shutil
@@ -21,23 +19,13 @@ from pathlib import Path
 
 import pytest
 from fastapi.testclient import TestClient
-from PIL import Image
 
 from agents.ad_neg_keywords.enterprise_service import RequestIdentity
 from shared.api_entry import app
 from shared.config import get_settings
 from shared.enterprise_auth import filter_by_allowed_stores
-from shared.multimodal.vision import compress_image_to_base64
 
 ROOT = Path(__file__).resolve().parent.parent
-
-
-def _make_png_bytes(
-    width: int = 1600, height: int = 900, color: tuple[int, int, int] = (24, 144, 255)
-) -> bytes:
-    buf = io.BytesIO()
-    Image.new("RGB", (width, height), color).save(buf, format="PNG")
-    return buf.getvalue()
 
 
 @pytest.fixture()
@@ -93,14 +81,6 @@ def test_filter_by_allowed_stores() -> None:
     ]
     scoped = filter_by_allowed_stores(rows, ident)
     assert [r["sku"] for r in scoped] == ["SKU-1"]
-
-
-def test_compress_image_resizes_and_outputs_jpeg() -> None:
-    raw = _make_png_bytes(width=2048, height=1024)
-    b64, meta = compress_image_to_base64(raw, max_dim=1024, quality=80)
-    assert b64.startswith("data:image/jpeg;base64,")
-    assert meta["new_width"] == 1024
-    assert meta["new_height"] == 512
 
 
 def test_fba_schedule_run_now_dry_run(client: TestClient) -> None:

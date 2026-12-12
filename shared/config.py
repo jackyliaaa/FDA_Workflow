@@ -63,6 +63,8 @@ class WorkspaceSettings(BaseSettings):
     ppc_daily_erp_mode: str = "live"
     ppc_daily_use_llm: bool = True
     ppc_daily_live_push: bool = False
+    ppc_default_manager_name: str = ""
+    ppc_default_manager_open_id: str = ""
 
 
 @lru_cache(maxsize=1)

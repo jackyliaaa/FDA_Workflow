@@ -259,7 +259,6 @@ class LingxingAdsClient(BaseErpAdsClient):
                     )
                     continue
 
-                header_name, token = self._fetch_access_token()
                 kw_text = str(act.get("keyword_text") or act.get("term") or "").strip()
                 explicit_mt = str(act.get("match_type") or "").strip()
                 if is_asin_term(kw_text):
@@ -270,21 +269,15 @@ class LingxingAdsClient(BaseErpAdsClient):
                     resolved_mt = "NEGATIVE_PHRASE"
                 else:
                     resolved_mt = "NEGATIVE_EXACT"
-                r = httpx.post(
-                    f"{self.base_url}/api/erp/v1/ads/negative-keywords",
-                    json={
-                        "campaign_id": act.get("campaign_id") or act.get("campaign", ""),
-                        "ad_group_id": act.get("ad_group_id") or None,
-                        "keyword_text": kw_text,
-                        "match_type": resolved_mt,
-                        "reason": act.get("reason", "FDE Agent 审核确认"),
-                        "dry_run": False,
-                    },
-                    headers={header_name: token},
-                    timeout=self.timeout_seconds,
+                res = self.submit_negative_keyword(
+                    campaign_id=str(act.get("campaign_id") or act.get("campaign", "")),
+                    ad_group_id=str(act.get("ad_group_id") or "") or None,
+                    keyword_text=kw_text,
+                    match_type=resolved_mt,
+                    reason=str(act.get("reason") or "FDE Agent 审核确认"),
+                    dry_run=False,
                 )
-                r.raise_for_status()
-                responses.append(r.json())
+                responses.append(res.get("erp_response", res))
             executed_count = sum(1 for item in responses if not item.get("skipped"))
             return {
                 "executed": executed_count > 0,

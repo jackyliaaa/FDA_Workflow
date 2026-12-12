@@ -105,6 +105,7 @@ class FeishuAppBot:
         content_obj: dict[str, Any],
         preview_payload: dict[str, Any],
         dry_run: bool = True,
+        receive_id_type: str = "chat_id",
     ) -> dict[str, Any]:
         if dry_run:
             return {
@@ -115,11 +116,11 @@ class FeishuAppBot:
             }
         target_chat = chat_id.strip()
         if not target_chat:
-            raise FeishuAppBotError("FEISHU_CHAT_ID 未配置，无法确定目标飞书群。")
+            raise FeishuAppBotError("接收方 ID 未配置，无法发送飞书应用消息。")
         data = self._request(
             "POST",
             "/open-apis/im/v1/messages",
-            params={"receive_id_type": "chat_id"},
+            params={"receive_id_type": receive_id_type},
             json_body={
                 "receive_id": target_chat,
                 "msg_type": msg_type,
@@ -131,20 +132,26 @@ class FeishuAppBot:
             "sent": True,
             "dry_run": False,
             "chat_id": target_chat,
+            "receive_id_type": receive_id_type,
             "message_id": str(data.get("data", {}).get("message_id") or ""),
             "feishu_response": data,
         }
 
     def send_card(
-        self, card_payload: dict[str, Any], chat_id: str, dry_run: bool = True
+        self,
+        card_payload: dict[str, Any],
+        chat_id: str,
+        dry_run: bool = True,
+        receive_id_type: str = "chat_id",
     ) -> dict[str, Any]:
-        """向指定群发送飞书交互卡片（默认 dry_run=True）。"""
+        """向指定群或用户发送飞书交互卡片（默认 dry_run=True）。"""
         return self._send_message(
             chat_id=chat_id,
             msg_type="interactive",
             content_obj=card_payload.get("card", card_payload),
             preview_payload=card_payload,
             dry_run=dry_run,
+            receive_id_type=receive_id_type,
         )
 
     def send_text(self, text: str, chat_id: str, dry_run: bool = True) -> dict[str, Any]:

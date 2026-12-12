@@ -193,6 +193,35 @@ def _format_ngram_line(g: dict[str, str], currency: str, *, include_clicks: bool
     return f"{head}{clicks_part} · 浪费 **{g.get('spend', '0')} {currency}**"
 
 
+def _banner_md(owner_open_id: str, promo_mode_active: bool, *, promo_text: str) -> str | None:
+    banners = ([f"负责人：<at id={owner_open_id}></at>"] if owner_open_id else []) + (
+        [promo_text] if promo_mode_active else []
+    )
+    return "　｜　".join(banners) if banners else None
+
+
+def _card_shell(
+    title: str, subtitle: str, template: str, elements: list[dict[str, Any]]
+) -> dict[str, Any]:
+    return {
+        "msg_type": "interactive",
+        "card": {
+            "schema": "2.0",
+            "config": {"wide_screen_mode": True, "update_multi": True},
+            "header": {
+                "title": {"tag": "plain_text", "content": title},
+                "subtitle": {"tag": "plain_text", "content": subtitle},
+                "template": template,
+            },
+            "body": {
+                "direction": "vertical",
+                "padding": "12px 12px 12px 12px",
+                "elements": elements,
+            },
+        },
+    }
+
+
 def _format_extra_blocks(
     *,
     ngrams: list[dict[str, str]],
@@ -269,13 +298,12 @@ def build_ppc_inspection_card(
     )
 
     elements: list[dict[str, Any]] = []
-    if owner_open_id or promo_mode_active:
-        banners = ([f"负责人：<at id={owner_open_id}></at>"] if owner_open_id else []) + (
-            ["🔥 <font color='orange'>**大促保护模式已开启**</font>（已放宽阈值）"]
-            if promo_mode_active
-            else []
-        )
-        elements.append(_md("　｜　".join(banners)))
+    if banner := _banner_md(
+        owner_open_id,
+        promo_mode_active,
+        promo_text="🔥 <font color='orange'>**大促保护模式已开启**</font>（已放宽阈值）",
+    ):
+        elements.append(_md(banner))
     if degraded:
         wlines = "\n".join(f"- {to_simplified_chinese(w)}" for w in degraded[:4])
         elements.append(_md(f"<font color='orange'>⚠️ **系统降级告警**</font>\n{wlines}"))
@@ -377,28 +405,12 @@ def build_ppc_inspection_card(
             ),
         ]
     )
-    return {
-        "msg_type": "interactive",
-        "card": {
-            "schema": "2.0",
-            "config": {"wide_screen_mode": True, "update_multi": True},
-            "header": {
-                "title": {"tag": "plain_text", "content": f"【{site}站】亚马逊 PPC 搜索词巡检日报"},
-                "subtitle": {
-                    "tag": "plain_text",
-                    "content": (
-                        f"巡检基准日：{reference_date} · 归因截止：{cutoff_date}（已剔除近 72h）"
-                    ),
-                },
-                "template": "green",
-            },
-            "body": {
-                "direction": "vertical",
-                "padding": "12px 12px 12px 12px",
-                "elements": elements,
-            },
-        },
-    }
+    return _card_shell(
+        f"【{site}站】亚马逊 PPC 搜索词巡检日报",
+        f"巡检基准日：{reference_date} · 归因截止：{cutoff_date}（已剔除近 72h）",
+        "green",
+        elements,
+    )
 
 
 def count_card_components(node: Any) -> int:
@@ -515,14 +527,12 @@ def build_multi_site_ppc_card(
         if sec.get("data_source"):
             kpi_parts.append(f"数据源 {sec['data_source']}")
         kpi_line = " · ".join(kpi_parts)
-        owner_id = str(sec.get("owner_open_id") or "").strip()
-        banners = ([f"负责人：<at id={owner_id}></at>"] if owner_id else []) + (
-            ["🔥 <font color='orange'>**大促保护模式**</font>"]
-            if sec.get("promo_mode_active")
-            else []
-        )
-        if banners:
-            kpi_line = "　｜　".join(banners) + "\n" + kpi_line
+        if banner := _banner_md(
+            str(sec.get("owner_open_id") or "").strip(),
+            bool(sec.get("promo_mode_active")),
+            promo_text="🔥 <font color='orange'>**大促保护模式**</font>",
+        ):
+            kpi_line = banner + "\n" + kpi_line
 
         panel_elements: list[dict[str, Any]] = [_md(kpi_line)]
         alloc = slot_allocs[sec_idx]
@@ -603,26 +613,74 @@ def build_multi_site_ppc_card(
             ),
         ]
     )
-    return {
-        "msg_type": "interactive",
-        "card": {
-            "schema": "2.0",
-            "config": {"wide_screen_mode": True, "update_multi": True},
-            "header": {
-                "title": {
-                    "tag": "plain_text",
-                    "content": f"🌍 亚马逊全站点 PPC 搜索词巡检汇总（{sites_str}）",
-                },
-                "subtitle": {
-                    "tag": "plain_text",
-                    "content": f"巡检基准日：{reference_date} · 点击站点栏展开详情，再点收起",
-                },
-                "template": "blue",
-            },
-            "body": {
-                "direction": "vertical",
-                "padding": "12px 12px 12px 12px",
-                "elements": elements,
-            },
-        },
+    return _card_shell(
+        f"🌍 亚马逊全站点 PPC 搜索词巡检汇总（{sites_str}）",
+        f"巡检基准日：{reference_date} · 点击站点栏展开详情，再点收起",
+        "blue",
+        elements,
+    )
+
+
+def build_escalation_feishu_card(esc: dict[str, Any]) -> dict[str, Any]:
+    """构造转交广告主管二级审批的飞书可交互卡片。"""
+    esc_id = str(esc.get("id") or "")
+    site = str(esc.get("site") or "US").upper()
+    store_id = str(esc.get("store_id") or "default")
+    act_labels = {
+        "approve": "确认否词",
+        "approve_bid_down": "确认降价",
+        "approve_harvest": "确认提词",
     }
+    act_label = act_labels.get(str(esc.get("action") or ""), str(esc.get("action") or ""))
+    mgr_oid = str(esc.get("assigned_manager_open_id") or "").strip()
+    mgr_name = str(esc.get("assigned_manager_name") or "广告主管")
+    status = str(esc.get("status") or "pending").strip().lower()
+    elements: list[dict[str, Any]] = []
+    if mgr_oid:
+        elements.append(_md(f"待审批主管：<at id={mgr_oid}></at>（{mgr_name}）"))
+    elements.append(
+        _md(
+            f"**申请人**：{esc.get('requester_name', '网页端运营')} · "
+            f"**站点/店铺**：{site} / {store_id}\n"
+            f"**申请动作**：{act_label} · **搜索词**：`{esc.get('search_term', '')}`\n"
+            f"**ASIN / 活动**：{esc.get('asin') or '-'} / {esc.get('campaign_id') or '-'}\n"
+            f"<font color='orange'>**拦截原因**：{esc.get('blocked_reason', '')}</font>"
+        )
+    )
+    template = "orange"
+    if status == "approved":
+        template = "green"
+        rev = str(esc.get("reviewer_name") or mgr_name)
+        dec_id = esc.get("decision_id")
+        dec_txt = f"（决策 #{dec_id}）" if dec_id else ""
+        elements.append(_md(f"<font color='green'>✅ 主管 {rev} 已批准通过{dec_txt}</font>"))
+    elif status == "rejected":
+        template = "red"
+        rev = str(esc.get("reviewer_name") or mgr_name)
+        elements.append(_md(f"<font color='red'>❌ 主管 {rev} 已驳回该转交申请</font>"))
+    else:
+        elements.append(
+            {
+                "tag": "column_set",
+                "flex_mode": "none",
+                "horizontal_spacing": "8px",
+                "columns": [
+                    _action_btn(
+                        "✅ 主管批准通过",
+                        "primary",
+                        {"action": "escalation_approve", "escalation_id": esc_id, "site": site},
+                    ),
+                    _action_btn(
+                        "❌ 主管驳回",
+                        "danger",
+                        {"action": "escalation_reject", "escalation_id": esc_id, "site": site},
+                    ),
+                ],
+            }
+        )
+    return _card_shell(
+        f"⚠️ PPC 二级审批转交单 #{esc_id}（{site}站）",
+        f"运营 {esc.get('requester_name', '')} 权限受限，需主管审批确认",
+        template,
+        elements,
+    )
