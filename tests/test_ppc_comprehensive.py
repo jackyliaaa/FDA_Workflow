@@ -678,7 +678,7 @@ def test_reg_decision_store_custom_breaker_and_reason_note_persistence(
         store_id="store_a",
     )
 
-    # 15% > 自定义 10% 上限，卡片回调应熔断拦截
+    # 15% > 自定义 10% 上限，卡片回调应熔断拦截并自动转交主管二级审批
     toast, _ = process_card_action(
         action_value={
             "action": "approve",
@@ -689,7 +689,8 @@ def test_reg_decision_store_custom_breaker_and_reason_note_persistence(
         operator_name="运营",
         store=store,
     )
-    assert toast["type"] == "error"
+    assert toast["type"] in {"error", "warning"}
+    assert "转交主管" in toast["content"] or "二级审批" in toast["content"]
     assert "10.00%" in toast["content"]
 
     # 网页带快照驳回，必须保留 reason_note 且 spend_7d 从 snap_item 回退为 22.50

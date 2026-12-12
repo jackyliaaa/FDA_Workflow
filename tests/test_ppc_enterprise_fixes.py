@@ -1137,3 +1137,463 @@ def test_fix_16_bad_cases_migrated_to_settings_and_downloadable(
     assert 'id="rv-bc-tbody"' not in html
 
 
+# =====================================================================
+# 17. 已审批搜索词巡检刷新幂等置灰沉底 + 表格 10 条/页分页
+# =====================================================================
+
+
+def test_fix_17_handled_terms_persist_on_re_inspect_and_clear_on_rollback(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(ds_mod, "DEFAULT_LOGS_DIR", tmp_path)
+
+    r1 = client.post(
+        "/api/v1/ad-neg-keywords/inspect/erp",
+        json={"site": "US", "store_id": "default", "erp_mode": "mock", "use_llm": False},
+    )
+    assert r1.status_code == 200
+    d1 = r1.json()
+    neg_terms = [d for d in d1["decisions"] if d["decision"] in ("精准否定", "词组否定")]
+    assert neg_terms, "expected at least one negative keyword decision in mock US report"
+    target = neg_terms[0]
+    assert target["prior_action"] == ""
+
+    act_resp = client.post(
+        "/api/v1/ad-neg-keywords/decisions/action",
+        json={
+            "action": "approve",
+            "card_id": d1["summary"]["card_id"],
+            "item_id": "neg_01",
+            "search_term": target["customer_search_term"],
+            "match_type": "NEGATIVE_EXACT",
+            "campaign_id": target["campaign_name"],
+            "site": "US",
+            "store_id": "default",
+            "spend_7d": str(target["spend"]),
+            "currency": target["currency"],
+            "dry_run": True,
+        },
+    )
+    assert act_resp.status_code == 200
+    dec_id = act_resp.json()["decision_id"]
+
+    # 再次点击「开始巡检」，同一搜索词应带出 prior_action="approve" 供前端置灰沉底
+    r2 = client.post(
+        "/api/v1/ad-neg-keywords/inspect/erp",
+        json={"site": "US", "store_id": "default", "erp_mode": "mock", "use_llm": False},
+    )
+    assert r2.status_code == 200
+    matched = [
+        d
+        for d in r2.json()["decisions"]
+        if d["customer_search_term"] == target["customer_search_term"]
+        and d["campaign_name"] == target["campaign_name"]
+    ]
+    assert matched and matched[0]["prior_action"] == "approve"
+    assert matched[0]["prior_handled_at"]
+    assert matched[0]["prior_decision_id"] == dec_id
+
+    # 撤销审批后再次巡检，prior_action 自动清空恢复待办状态
+    rb = client.post(
+        f"/api/v1/ad-neg-keywords/decisions/{dec_id}/rollback?operator_name=test&dry_run=true"
+    )
+    assert rb.status_code == 200
+    r3 = client.post(
+        "/api/v1/ad-neg-keywords/inspect/erp",
+        json={"site": "US", "store_id": "default", "erp_mode": "mock", "use_llm": False},
+    )
+    assert r3.status_code == 200
+    matched3 = [
+        d
+        for d in r3.json()["decisions"]
+        if d["customer_search_term"] == target["customer_search_term"]
+        and d["campaign_name"] == target["campaign_name"]
+    ]
+    assert matched3 and matched3[0]["prior_action"] == ""
+
+    html = (
+        Path(__file__).resolve().parent.parent / "agents" / "ad_neg_keywords" / "web" / "index.html"
+    ).read_text(encoding="utf-8")
+    assert "ITEMS_PAGE_SIZE = 10" in html
+    assert 'id="decision-pagination"' in html
+    assert 'id="ngram-pagination"' in html
+    assert "row-handled" in html
+
+
+# =====================================================================
+# 18. 巡检周期单框双分组下拉（1-7 天 / 8-14 天）端到端过滤
+# =====================================================================
+
+
+def test_fix_18_lookback_days_dropdown_and_filtering(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(ds_mod, "DEFAULT_LOGS_DIR", tmp_path)
+
+    r_14 = client.post(
+        "/api/v1/ad-neg-keywords/inspect/erp",
+        json={
+            "site": "US",
+            "store_id": "default",
+            "erp_mode": "mock",
+            "lookback_days": 14,
+            "use_llm": False,
+        },
+    )
+    assert r_14.status_code == 200
+
+    r_7 = client.post(
+        "/api/v1/ad-neg-keywords/inspect/erp",
+        json={
+            "site": "US",
+            "store_id": "default",
+            "erp_mode": "mock",
+            "lookback_days": 7,
+            "use_llm": False,
+        },
+    )
+    assert r_7.status_code == 200
+    assert r_7.json()["summary"]["raw_row_count"] < r_14.json()["summary"]["raw_row_count"]
+
+    html = (
+        Path(__file__).resolve().parent.parent / "agents" / "ad_neg_keywords" / "web" / "index.html"
+    ).read_text(encoding="utf-8")
+    assert 'id="lookback-days-select"' in html
+    assert '<optgroup label="1-7 天">' in html
+    assert '<optgroup label="8-14 天">' in html
+    for day in range(1, 15):
+        assert f'value="{day}"' in html
+
+
+# =====================================================================
+# 19. 商品属性卡在线 CRUD、CSV/Excel/MD 批量导入与巡检合并
+# =====================================================================
+
+
+def test_fix_19_product_cards_crud_csv_import_and_inspection_merge(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(ds_mod, "DEFAULT_LOGS_DIR", tmp_path)
+
+    # 1. 下载模板 CSV
+    r_tpl = client.get("/api/v1/ad-neg-keywords/enterprise/product-cards/template")
+    assert r_tpl.status_code == 200
+    assert "ASIN,SKU,品牌,币种,售价" in r_tpl.text
+
+    # 2. 批量导入 CSV（含欧站 €19,99 售价解析与自有品牌词保护）
+    csv_body = (
+        "ASIN,SKU,品牌,币种,售价,目标ACOS,关联广告活动,自有品牌词,核心卖点,不兼容排除项\n"
+        "B09DE99881,DE-SKU-1,EuroBrand,EUR,\"€19,99\",22.00,CMP-US-SP-EARBUD-AUTO,"
+        "wireless earbuds,无线蓝牙,有线\n"
+    ).encode("utf-8-sig")
+    r_imp = client.post(
+        "/api/v1/ad-neg-keywords/enterprise/product-cards/import",
+        files={"file": ("cards.csv", csv_body, "text/csv")},
+    )
+    assert r_imp.status_code == 200
+    assert r_imp.json()["imported_count"] == 1
+    assert r_imp.json()["items"][0]["selling_price"] == "19.99"
+
+    # 3. 列表查询 & 单条新增更新
+    r_list = client.get("/api/v1/ad-neg-keywords/enterprise/product-cards")
+    assert r_list.status_code == 200
+    assert r_list.json()["db_count"] == 1
+    assert any(it["asin"] == "B09DE99881" and it["source"] == "db" for it in r_list.json()["items"])
+
+    r_up = client.post(
+        "/api/v1/ad-neg-keywords/enterprise/product-cards",
+        json={
+            "asin": "B09CUSTOM01",
+            "sku": "CUST-01",
+            "brand": "CustBrand",
+            "currency": "USD",
+            "selling_price": "49.99",
+            "target_acos_pct": "20.00",
+            "campaigns": ["CMP-CUSTOM-01"],
+            "own_brand_terms": ["custbrand"],
+            "core_features": ["降噪"],
+            "exclusions": ["有线"],
+        },
+    )
+    assert r_up.status_code == 200
+    assert r_up.json()["item"]["asin"] == "B09CUSTOM01"
+
+    # 4. 合并到巡检流水线生效
+    from agents.ad_neg_keywords.product_cards import load_product_cards, merge_product_cards
+
+    merged = merge_product_cards(load_product_cards(), DecisionStore().db.list_product_cards())
+    assert any(c.asin == "B09DE99881" and str(c.selling_price) == "19.99" for c in merged)
+
+    # 5. 删除自定义在线卡
+    r_del = client.delete("/api/v1/ad-neg-keywords/enterprise/product-cards/B09CUSTOM01")
+    assert r_del.status_code == 200
+    assert r_del.json()["deleted"] is True
+
+    html = (
+        Path(__file__).resolve().parent.parent / "agents" / "ad_neg_keywords" / "web" / "index.html"
+    ).read_text(encoding="utf-8")
+    assert 'data-st="st-cards"' in html
+    assert 'id="btn-import-cards"' in html
+    assert 'id="st-cards-tbody"' in html
+
+
+def test_fix_20_product_cards_xlsx_md_and_inspection_effect(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import io
+
+    import openpyxl
+
+    monkeypatch.setattr(ds_mod, "DEFAULT_LOGS_DIR", tmp_path)
+
+    # 1. .xlsx 导入（含 JPY 售价与多值字段）
+    wb = openpyxl.Workbook()
+    ws = wb.active
+    assert ws is not None
+    ws.append(
+        [
+            "ASIN",
+            "SKU",
+            "品牌",
+            "币种",
+            "售价",
+            "目标ACOS",
+            "关联广告活动",
+            "自有品牌词",
+            "核心卖点",
+            "不兼容排除项",
+        ]
+    )
+    ws.append(
+        [
+            "B09JPXLSX1",
+            "JP-SKU-1",
+            "NipponAudio",
+            "JPY",
+            "¥2,980",
+            "20.00",
+            "CMP-JP-01|CMP-JP-02",
+            "nipponaudio,ニッポン",
+            "ワイヤレス|ノイズキャンセリング",
+            "有線",
+        ]
+    )
+    buf = io.BytesIO()
+    wb.save(buf)
+    r_xlsx = client.post(
+        "/api/v1/ad-neg-keywords/enterprise/product-cards/import",
+        files={
+            "file": (
+                "cards.xlsx",
+                buf.getvalue(),
+                "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+            )
+        },
+    )
+    assert r_xlsx.status_code == 200
+    xlsx_item = r_xlsx.json()["items"][0]
+    assert xlsx_item["asin"] == "B09JPXLSX1"
+    assert xlsx_item["selling_price"] == "2980"
+    assert xlsx_item["campaigns"] == ["CMP-JP-01", "CMP-JP-02"]
+    assert "nipponaudio" in xlsx_item["own_brand_terms"]
+
+    # 2. .md 导入
+    md_text = (
+        "## 1. ASIN `B09MDCARD1`\n"
+        "- **SKU**：`MD-SKU-1`\n"
+        "- **品牌**：`MdBrand`\n"
+        "- **售价**：`$59.90`\n"
+        "- **目标 ACOS**：`18%`\n"
+        "- **关联广告活动**：`CMP-MD-1`\n"
+        "- **核心卖点**：`无线蓝牙`\n"
+    ).encode()
+    r_md = client.post(
+        "/api/v1/ad-neg-keywords/enterprise/product-cards/import",
+        files={"file": ("cards.md", md_text, "text/markdown")},
+    )
+    assert r_md.status_code == 200
+    assert r_md.json()["items"][0]["asin"] == "B09MDCARD1"
+    assert r_md.json()["items"][0]["selling_price"] == "59.90"
+
+    # 3. 缺 ASIN 列异常 CSV -> 400
+    r_bad = client.post(
+        "/api/v1/ad-neg-keywords/enterprise/product-cards/import",
+        files={"file": ("bad.csv", b"SKU,Brand\nS1,B1\n", "text/csv")},
+    )
+    assert r_bad.status_code == 400
+
+    # 4. 端到端验证在线属性卡实时影响巡检结果（防误否保护 -> 删除后恢复）
+    def _find_term(term: str) -> dict[str, object]:
+        r = client.post(
+            "/api/v1/ad-neg-keywords/inspect/erp",
+            json={"site": "US", "store_id": "default", "erp_mode": "mock", "use_llm": False},
+        )
+        assert r.status_code == 200
+        return next(d for d in r.json()["decisions"] if d["customer_search_term"] == term)
+
+    before = _find_term("wired headphones 3.5mm jack")
+    assert before["decision"] == "精准否定"
+
+    r_up = client.post(
+        "/api/v1/ad-neg-keywords/enterprise/product-cards",
+        json={
+            "asin": "B09X8899AA",
+            "sku": "EARBUD-PRO",
+            "brand": "SoundWave",
+            "currency": "USD",
+            "selling_price": "49.99",
+            "target_acos_pct": "25.00",
+            "campaigns": ["CMP-US-SP-EARBUD-AUTO"],
+            "own_brand_terms": ["wired headphones 3.5mm jack"],
+            "core_features": ["无线蓝牙"],
+            "exclusions": [],
+        },
+    )
+    assert r_up.status_code == 200
+
+    during = _find_term("wired headphones 3.5mm jack")
+    assert during["decision"] == "暂不处理"
+    assert during["bucket"] == "BRAND_PROTECTED"
+
+    r_del = client.delete("/api/v1/ad-neg-keywords/enterprise/product-cards/B09X8899AA")
+    assert r_del.status_code == 200
+    after = _find_term("wired headphones 3.5mm jack")
+    assert after["decision"] == "精准否定"
+
+
+# =====================================================================
+# 21. 运营权限受限（低库存提词/高花费否词/大幅降价）自动转交主管二级审批
+# =====================================================================
+
+
+def test_fix_21_operator_escalation_auto_routes_to_manager_and_review(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(ds_mod, "DEFAULT_LOGS_DIR", tmp_path)
+    store = DecisionStore(base_dir=tmp_path)
+    store.db.upsert_user_permission(
+        open_id="ou_mgr_lead",
+        user_name="张主管",
+        role="manager",
+        allowed_stores=["store_a"],
+    )
+
+    # 1. 运营点击「库存告急」提词拓词 + auto_escalate=True -> 自动转交主管，不直接落库为已批准
+    r_esc = client.post(
+        "/api/v1/ad-neg-keywords/decisions/action",
+        headers={"X-Operator-Role": "operator"},
+        json={
+            "action": "approve_harvest",
+            "card_id": "ppc_US_2026-12-12_esc01",
+            "item_id": "harv_01",
+            "search_term": "wireless earbuds anc",
+            "campaign_id": "CMP-US-01",
+            "asin": "B09X8899AA",
+            "site": "US",
+            "store_id": "store_a",
+            "inventory_warning": "FBA仅剩14件(安全线150件)",
+            "spend_7d": "25.00",
+            "currency": "USD",
+            "dry_run": True,
+            "auto_escalate": True,
+        },
+    )
+    assert r_esc.status_code == 200
+    d_esc = r_esc.json()
+    assert d_esc["escalated"] is True
+    assert d_esc["assigned_manager"] == "张主管"
+    assert d_esc["execution_status"] == "pending_manager_approval"
+    esc_id = d_esc["escalation_id"]
+    assert isinstance(esc_id, int)
+
+    # 2. 重复点击同一词条幂等复用同一张 pending 工单
+    r_dup = client.post(
+        "/api/v1/ad-neg-keywords/decisions/action",
+        headers={"X-Operator-Role": "operator"},
+        json={
+            "action": "approve_harvest",
+            "card_id": "ppc_US_2026-12-12_esc01",
+            "item_id": "harv_01",
+            "search_term": "wireless earbuds anc",
+            "campaign_id": "CMP-US-01",
+            "asin": "B09X8899AA",
+            "site": "US",
+            "store_id": "store_a",
+            "inventory_warning": "FBA仅剩14件(安全线150件)",
+            "spend_7d": "25.00",
+            "currency": "USD",
+            "dry_run": True,
+            "auto_escalate": True,
+        },
+    )
+    assert r_dup.status_code == 200
+    assert r_dup.json()["escalation_id"] == esc_id
+
+    # 3. 已有出单的否定词属于硬熔断，即使 auto_escalate=True 也必须直接 403 禁止转交
+    r_hard = client.post(
+        "/api/v1/ad-neg-keywords/decisions/action",
+        headers={"X-Operator-Role": "operator"},
+        json={
+            "action": "approve",
+            "item_id": "neg_99",
+            "search_term": "converting keyword",
+            "orders_7d": 3,
+            "site": "US",
+            "store_id": "store_a",
+            "auto_escalate": True,
+        },
+    )
+    assert r_hard.status_code == 403
+
+    # 4. 普通运营无权自己审批转交单
+    r_op_rev = client.post(
+        f"/api/v1/ad-neg-keywords/enterprise/escalations/{esc_id}/review",
+        headers={"X-Operator-Role": "operator"},
+        json={"decision": "approve"},
+    )
+    assert r_op_rev.status_code == 403
+
+    # 5. 多店铺隔离：无 store_a 权限的会话看不到该工单；且关闭自动推群（feishu_chat_id 为空）
+    tok_b = store.db.create_auth_session(
+        user_name="B店主管", role="manager", open_id="ou_mgr_b", allowed_stores=["store_b"]
+    )
+    r_iso = client.get(
+        "/api/v1/ad-neg-keywords/enterprise/escalations",
+        headers={"X-Session-Token": tok_b},
+    )
+    assert r_iso.status_code == 200
+    assert r_iso.json()["count"] == 0
+    esc_row = store.db.get_escalation(esc_id)
+    assert esc_row is not None
+    assert esc_row["feishu_chat_id"] == ""
+    assert esc_row["feishu_notified"] == 0
+
+    # 6. 飞书卡片主管点击批准 -> 返回已回刷的绿色无按钮卡片，并将状态更新为 approved
+    from agents.ad_neg_keywords.decision_store import process_card_action
+
+    cb_toast, cb_card = process_card_action(
+        action_value={"action": "escalation_approve", "escalation_id": str(esc_id)},
+        operator_name="张主管",
+        operator_open_id="ou_mgr_lead",
+        store=store,
+    )
+    assert cb_toast["type"] == "success"
+    assert cb_card is not None
+    assert cb_card["card"]["header"]["template"] == "green"
+    esc_after = store.db.get_escalation(esc_id)
+    assert esc_after is not None and esc_after["status"] == "approved"
+    assert esc_after["decision_id"] is not None
+
+    html = (
+        Path(__file__).resolve().parent.parent / "agents" / "ad_neg_keywords" / "web" / "index.html"
+    ).read_text(encoding="utf-8")
+    assert "auto_escalate: true" in html
+    assert 'id="escalations-tbody"' in html
+    assert 'id="esc-pending-count"' in html
+
+
+
+
+
+
+

@@ -35,6 +35,19 @@ def _norm_dec(row: sqlite3.Row) -> dict[str, Any]:
     return d
 
 
+def _norm_filter(val: str | None, *, upper: bool = False) -> str:
+    s = val.strip() if val and val.strip() else ""
+    if upper:
+        s = s.upper()
+    return "" if s.upper() == "ALL" else s
+
+
+def _pct(num: int, den: int) -> str:
+    if den <= 0:
+        return "0.00"
+    return str((Decimal(num) * Decimal("100") / Decimal(den)).quantize(Decimal("0.01")))
+
+
 class PpcEnterpriseDB:
     """线程安全的 PPC 企业级 SQLite 存储引擎。"""
 
@@ -140,6 +153,63 @@ class PpcEnterpriseDB:
                     open_id TEXT PRIMARY KEY, user_name TEXT NOT NULL,
                     role TEXT NOT NULL DEFAULT 'operator',
                     allowed_stores_json TEXT NOT NULL DEFAULT '["*"]', updated_at TEXT NOT NULL
+                );
+                CREATE TABLE IF NOT EXISTS product_cards (
+                    asin TEXT PRIMARY KEY,
+                    sku TEXT NOT NULL DEFAULT '',
+                    msku TEXT NOT NULL DEFAULT '',
+                    brand TEXT NOT NULL DEFAULT '',
+                    campaigns_json TEXT NOT NULL DEFAULT '[]',
+                    selling_price TEXT NOT NULL DEFAULT '',
+                    currency TEXT NOT NULL DEFAULT 'USD',
+                    target_acos_pct TEXT NOT NULL DEFAULT '25.00',
+                    breakeven_acos_pct TEXT NOT NULL DEFAULT '38.00',
+                    lifecycle_stage TEXT NOT NULL DEFAULT 'mature',
+                    default_negative_level TEXT NOT NULL DEFAULT 'auto',
+                    product_title TEXT NOT NULL DEFAULT '',
+                    core_features_json TEXT NOT NULL DEFAULT '[]',
+                    exclusions_json TEXT NOT NULL DEFAULT '[]',
+                    own_brand_terms_json TEXT NOT NULL DEFAULT '[]',
+                    competitor_terms_json TEXT NOT NULL DEFAULT '[]',
+                    updated_at TEXT NOT NULL,
+                    updated_by TEXT NOT NULL DEFAULT '运营'
+                );
+                CREATE TABLE IF NOT EXISTS approval_escalations (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    created_at TEXT NOT NULL,
+                    updated_at TEXT NOT NULL,
+                    status TEXT NOT NULL DEFAULT 'pending',
+                    card_id TEXT NOT NULL DEFAULT '',
+                    item_id TEXT NOT NULL DEFAULT '',
+                    store_id TEXT NOT NULL DEFAULT 'default',
+                    site TEXT NOT NULL DEFAULT 'US',
+                    action TEXT NOT NULL,
+                    action_category TEXT NOT NULL DEFAULT 'negative',
+                    search_term TEXT NOT NULL,
+                    match_type TEXT NOT NULL DEFAULT 'NEGATIVE_EXACT',
+                    campaign_id TEXT NOT NULL DEFAULT '',
+                    ad_group_id TEXT NOT NULL DEFAULT '',
+                    target_id TEXT NOT NULL DEFAULT '',
+                    asin TEXT NOT NULL DEFAULT '',
+                    spend_7d TEXT NOT NULL DEFAULT '0',
+                    currency TEXT NOT NULL DEFAULT 'USD',
+                    orders_7d INTEGER NOT NULL DEFAULT 0,
+                    spend_share_pct TEXT NOT NULL DEFAULT '0',
+                    bid_change_pct TEXT NOT NULL DEFAULT '0',
+                    inventory_warning TEXT NOT NULL DEFAULT '',
+                    old_bid TEXT NOT NULL DEFAULT '',
+                    new_bid TEXT NOT NULL DEFAULT '',
+                    dry_run INTEGER NOT NULL DEFAULT 1,
+                    requester_name TEXT NOT NULL DEFAULT '网页端运营',
+                    requester_role TEXT NOT NULL DEFAULT 'operator',
+                    blocked_reason TEXT NOT NULL DEFAULT '',
+                    assigned_manager_name TEXT NOT NULL DEFAULT '广告主管',
+                    assigned_manager_open_id TEXT NOT NULL DEFAULT '',
+                    feishu_chat_id TEXT NOT NULL DEFAULT '',
+                    feishu_notified INTEGER NOT NULL DEFAULT 0,
+                    reviewer_name TEXT NOT NULL DEFAULT '',
+                    review_note TEXT NOT NULL DEFAULT '',
+                    decision_id INTEGER
                 );
                 """
             )
@@ -398,6 +468,53 @@ class PpcEnterpriseDB:
             fetch="all",
         )
         return [dict(r) for r in rows]
+
+    def get_recent_handled_decisions(
+        self,
+        site: str,
+        *,
+        store_id: str = "default",
+        days: int = 14,
+        now: datetime | None = None,
+    ) -> dict[tuple[str, str], dict[str, Any]]:
+        """返回近期未撤销的已审批搜索词/词根映射，供巡检刷新时幂等去重与置灰沉底。"""
+        cutoff = (_now(now) - timedelta(days=days)).isoformat()
+        rows = self._exec(
+            """
+            SELECT id, timestamp, action, action_category, item_id,
+                   search_term, campaign_id, operator_name
+            FROM decisions
+            WHERE UPPER(site) = UPPER(?)
+              AND store_id = ?
+              AND rolled_back = 0
+              AND action IN ('approve', 'approve_bid_down', 'approve_harvest', 'skip')
+              AND timestamp >= ?
+            ORDER BY id DESC
+            """,
+            (site, store_id or "default", cutoff),
+            fetch="all",
+        )
+        result: dict[tuple[str, str], dict[str, Any]] = {}
+        for row in rows:
+            norm_term = " ".join(str(row["search_term"] or "").strip().lower().split())
+            if not norm_term:
+                continue
+            campaign_id = str(row["campaign_id"] or "").strip()
+            info = {
+                "action": str(row["action"]),
+                "handled_at": str(row["timestamp"] or "").replace("T", " ")[:19],
+                "decision_id": int(row["id"]),
+                "operator": str(row["operator_name"] or ""),
+            }
+            key = (campaign_id, norm_term)
+            if key not in result:
+                result[key] = info
+            is_ngram = str(row["action_category"] or "") == "ngram" or str(
+                row["item_id"] or ""
+            ).startswith("ngram_")
+            if is_ngram and ("", norm_term) not in result:
+                result[("", norm_term)] = info
+        return result
 
     def record_bulk_export_batch(
         self,
@@ -799,6 +916,29 @@ class PpcEnterpriseDB:
                     idx.setdefault((card_id, c), []).append(gram)
         return idx
 
+    def _query_filtered_decisions(
+        self,
+        *,
+        site: str | None = None,
+        store_id: str | None = None,
+        allowed_stores: list[str] | None = None,
+        cutoff_iso: str = "",
+    ) -> tuple[list[dict[str, Any]], str, str]:
+        site_f = _norm_filter(site, upper=True)
+        store_f = _norm_filter(store_id)
+        raw_rows = [
+            _norm_dec(r)
+            for r in self._exec("SELECT * FROM decisions ORDER BY id DESC", fetch="all")
+        ]
+        rows = [
+            r
+            for r in self._filter_allowed_stores(raw_rows, allowed_stores)
+            if (not cutoff_iso or str(r["timestamp"] or "") >= cutoff_iso)
+            and (not site_f or str(r["site"] or "").upper() == site_f)
+            and (not store_f or str(r["store_id"] or "default") == store_f)
+        ]
+        return rows, site_f, store_f
+
     def compute_roi_metrics(
         self,
         now: datetime | None = None,
@@ -809,22 +949,9 @@ class PpcEnterpriseDB:
     ) -> dict[str, Any]:
         cur = _now(now)
         c7, c14 = (cur - timedelta(days=7)).isoformat(), (cur - timedelta(days=14)).isoformat()
-        site_f = site.strip().upper() if site and site.strip() else ""
-        if site_f == "ALL":
-            site_f = ""
-        store_f = store_id.strip() if store_id and store_id.strip() else ""
-        if store_f == "ALL":
-            store_f = ""
-        raw_rows = [
-            _norm_dec(r)
-            for r in self._exec("SELECT * FROM decisions ORDER BY id DESC", fetch="all")
-        ]
-        rows = [
-            r
-            for r in self._filter_allowed_stores(raw_rows, allowed_stores)
-            if (not site_f or str(r["site"] or "").upper() == site_f)
-            and (not store_f or str(r["store_id"] or "default") == store_f)
-        ]
+        rows, site_f, store_f = self._query_filtered_decisions(
+            site=site, store_id=store_id, allowed_stores=allowed_stores
+        )
         ngram_idx = self._build_approved_ngram_index(rows)
 
         counts = {
@@ -976,33 +1103,13 @@ class PpcEnterpriseDB:
         win_days = max(1, min(int(days), 365))
         cur = _now(now)
         cutoff_iso = (cur - timedelta(days=win_days)).isoformat()
-        site_f = site.strip().upper() if site and site.strip() else ""
-        if site_f == "ALL":
-            site_f = ""
-        store_f = store_id.strip() if store_id and store_id.strip() else ""
-        if store_f == "ALL":
-            store_f = ""
         allowed_set = (
             {s.strip() for s in allowed_stores if s.strip()} if allowed_stores is not None else None
         )
         restrict_stores = allowed_set is not None and "*" not in allowed_set
-
-        q = Decimal("0.01")
-
-        def _pct(num: int, den: int) -> str:
-            if den <= 0:
-                return "0.00"
-            return str((Decimal(num) * Decimal("100") / Decimal(den)).quantize(q))
-
-        rows_all = self._exec("SELECT * FROM decisions ORDER BY id DESC", fetch="all")
-        rows = [
-            _norm_dec(r)
-            for r in rows_all
-            if str(r["timestamp"] or "") >= cutoff_iso
-            and (not site_f or str(r["site"] or "").upper() == site_f)
-            and (not store_f or str(r["store_id"] or "default") == store_f)
-            and (not restrict_stores or str(r["store_id"] or "default") in (allowed_set or set()))
-        ]
+        rows, site_f, store_f = self._query_filtered_decisions(
+            site=site, store_id=store_id, allowed_stores=allowed_stores, cutoff_iso=cutoff_iso
+        )
 
         summary_cnt: dict[str, int] = {
             "total_decisions": len(rows),
@@ -1431,3 +1538,210 @@ class PpcEnterpriseDB:
             )
             > 0
         )
+
+    def upsert_product_card(
+        self,
+        card: dict[str, Any],
+        *,
+        updated_by: str = "运营",
+        now: datetime | None = None,
+    ) -> dict[str, Any]:
+        asin = str(card.get("asin") or "").strip().upper()
+        if not asin:
+            raise ValueError("ASIN 不能为空")
+        ts = _now(now).isoformat()
+        with _DB_LOCK, contextlib.closing(self._connect()) as conn, conn:
+            conn.execute(
+                """
+                INSERT INTO product_cards (
+                    asin, sku, msku, brand, campaigns_json, selling_price, currency,
+                    target_acos_pct, breakeven_acos_pct, lifecycle_stage,
+                    default_negative_level, product_title, core_features_json,
+                    exclusions_json, own_brand_terms_json, competitor_terms_json,
+                    updated_at, updated_by
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                ON CONFLICT(asin) DO UPDATE SET
+                    sku=excluded.sku,
+                    msku=excluded.msku,
+                    brand=excluded.brand,
+                    campaigns_json=excluded.campaigns_json,
+                    selling_price=excluded.selling_price,
+                    currency=excluded.currency,
+                    target_acos_pct=excluded.target_acos_pct,
+                    breakeven_acos_pct=excluded.breakeven_acos_pct,
+                    lifecycle_stage=excluded.lifecycle_stage,
+                    default_negative_level=excluded.default_negative_level,
+                    product_title=excluded.product_title,
+                    core_features_json=excluded.core_features_json,
+                    exclusions_json=excluded.exclusions_json,
+                    own_brand_terms_json=excluded.own_brand_terms_json,
+                    competitor_terms_json=excluded.competitor_terms_json,
+                    updated_at=excluded.updated_at,
+                    updated_by=excluded.updated_by
+                """,
+                (
+                    asin,
+                    str(card.get("sku") or "").strip(),
+                    str(card.get("msku") or "").strip(),
+                    str(card.get("brand") or "").strip(),
+                    json.dumps(list(card.get("campaigns") or []), ensure_ascii=False),
+                    str(card.get("selling_price") or "").strip(),
+                    str(card.get("currency") or "USD").strip().upper() or "USD",
+                    str(card.get("target_acos_pct") or "25.00").strip(),
+                    str(card.get("breakeven_acos_pct") or "38.00").strip(),
+                    str(card.get("lifecycle_stage") or "mature").strip() or "mature",
+                    str(card.get("default_negative_level") or "auto").strip() or "auto",
+                    str(card.get("product_title") or "").strip(),
+                    json.dumps(list(card.get("core_features") or []), ensure_ascii=False),
+                    json.dumps(list(card.get("exclusions") or []), ensure_ascii=False),
+                    json.dumps(list(card.get("own_brand_terms") or []), ensure_ascii=False),
+                    json.dumps(list(card.get("competitor_terms") or []), ensure_ascii=False),
+                    ts,
+                    updated_by or "运营",
+                ),
+            )
+            row = conn.execute("SELECT * FROM product_cards WHERE asin = ?", (asin,)).fetchone()
+        return dict(row) if row else {}
+
+    def list_product_cards(self) -> list[dict[str, Any]]:
+        rows = self._exec(
+            "SELECT * FROM product_cards ORDER BY updated_at DESC, asin ASC", fetch="all"
+        )
+        return [dict(r) for r in rows]
+
+    def delete_product_card(self, asin: str) -> bool:
+        clean = asin.strip().upper()
+        if not clean:
+            return False
+        return bool(
+            self._exec("DELETE FROM product_cards WHERE asin = ?", (clean,), fetch="rowcount") > 0
+        )
+
+    def create_escalation(
+        self, record: dict[str, Any], *, now: datetime | None = None
+    ) -> tuple[dict[str, Any], bool]:
+        """创建二级审批转交工单（同卡片/词条若已有 pending 工单则幂等复用）。"""
+        ts = _now(now).isoformat()
+        card_id = str(record.get("card_id") or "")
+        item_id = str(record.get("item_id") or "")
+        store_id = str(record.get("store_id") or "default")
+        site = str(record.get("site") or "US").upper()
+        search_term = str(record.get("search_term") or "")
+        action = str(record.get("action") or "")
+        with _DB_LOCK, contextlib.closing(self._connect()) as conn, conn:
+            existing = conn.execute(
+                """
+                SELECT * FROM approval_escalations
+                WHERE status='pending' AND card_id=? AND item_id=?
+                  AND store_id=? AND site=? AND search_term=? AND action=?
+                ORDER BY id DESC LIMIT 1
+                """,
+                (card_id, item_id, store_id, site, search_term, action),
+            ).fetchone()
+            if existing is not None:
+                return dict(existing), True
+            cur = conn.execute(
+                """
+                INSERT INTO approval_escalations (
+                    created_at, updated_at, status, card_id, item_id, store_id, site,
+                    action, action_category, search_term, match_type, campaign_id,
+                    ad_group_id, target_id, asin, spend_7d, currency, orders_7d,
+                    spend_share_pct, bid_change_pct, inventory_warning, old_bid, new_bid,
+                    dry_run, requester_name, requester_role, blocked_reason,
+                    assigned_manager_name, assigned_manager_open_id, feishu_chat_id,
+                    feishu_notified
+                ) VALUES (
+                    ?, ?, 'pending', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?,
+                    ?, ?, ?, ?, ?, ?, ?, ?, ?
+                )
+                """,
+                (
+                    ts,
+                    ts,
+                    card_id,
+                    item_id,
+                    store_id,
+                    site,
+                    action,
+                    str(record.get("action_category") or "negative"),
+                    search_term,
+                    str(record.get("match_type") or "NEGATIVE_EXACT"),
+                    str(record.get("campaign_id") or ""),
+                    str(record.get("ad_group_id") or ""),
+                    str(record.get("target_id") or ""),
+                    str(record.get("asin") or ""),
+                    str(record.get("spend_7d") or "0"),
+                    str(record.get("currency") or "USD"),
+                    int(record.get("orders_7d") or 0),
+                    str(record.get("spend_share_pct") or "0"),
+                    str(record.get("bid_change_pct") or "0"),
+                    str(record.get("inventory_warning") or ""),
+                    str(record.get("old_bid") or ""),
+                    str(record.get("new_bid") or ""),
+                    1 if record.get("dry_run", True) else 0,
+                    str(record.get("requester_name") or "网页端运营"),
+                    str(record.get("requester_role") or "operator"),
+                    str(record.get("blocked_reason") or ""),
+                    str(record.get("assigned_manager_name") or "广告主管"),
+                    str(record.get("assigned_manager_open_id") or ""),
+                    str(record.get("feishu_chat_id") or ""),
+                    1 if record.get("feishu_notified") else 0,
+                ),
+            )
+            row = conn.execute(
+                "SELECT * FROM approval_escalations WHERE id = ?", (int(cur.lastrowid or 0),)
+            ).fetchone()
+        return (dict(row) if row else {}), False
+
+    def mark_escalation_notified(self, escalation_id: int) -> None:
+        self._exec(
+            "UPDATE approval_escalations SET feishu_notified = 1 WHERE id = ?", (escalation_id,)
+        )
+
+    def list_escalations(
+        self,
+        *,
+        status: str | None = None,
+        allowed_stores: list[str] | None = None,
+        limit: int = 50,
+    ) -> list[dict[str, Any]]:
+        if status and status.strip():
+            rows = self._exec(
+                "SELECT * FROM approval_escalations WHERE status = ? ORDER BY id DESC LIMIT ?",
+                (status.strip(), max(1, limit)),
+                fetch="all",
+            )
+        else:
+            rows = self._exec(
+                "SELECT * FROM approval_escalations ORDER BY id DESC LIMIT ?",
+                (max(1, limit),),
+                fetch="all",
+            )
+        return self._filter_allowed_stores([dict(r) for r in rows], allowed_stores)
+
+    def get_escalation(self, escalation_id: int) -> dict[str, Any] | None:
+        row = self._exec(
+            "SELECT * FROM approval_escalations WHERE id = ?", (escalation_id,), fetch="one"
+        )
+        return dict(row) if row else None
+
+    def resolve_escalation(
+        self,
+        escalation_id: int,
+        *,
+        status: str,
+        reviewer_name: str,
+        review_note: str = "",
+        decision_id: int | None = None,
+        now: datetime | None = None,
+    ) -> dict[str, Any] | None:
+        ts = _now(now).isoformat()
+        self._exec(
+            """
+            UPDATE approval_escalations
+            SET status=?, reviewer_name=?, review_note=?, decision_id=?, updated_at=?
+            WHERE id=?
+            """,
+            (status, reviewer_name, review_note, decision_id, ts, escalation_id),
+        )
+        return self.get_escalation(escalation_id)

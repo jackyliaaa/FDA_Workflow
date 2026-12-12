@@ -142,6 +142,9 @@ class TermDecision(BaseModel):
     target_id: str = ""
     current_bid: Decimal | None = None
     proposed_bid: Decimal | None = None
+    prior_action: str = ""
+    prior_handled_at: str = ""
+    prior_decision_id: int | None = None
 
 
 class NgramWasteFinding(BaseModel):
@@ -163,6 +166,9 @@ class NgramWasteFinding(BaseModel):
     campaigns: list[str] = Field(default_factory=list)
     asins: list[str] = Field(default_factory=list)
     spend_share_pct: Decimal = Decimal("0.00")
+    prior_action: str = ""
+    prior_handled_at: str = ""
+    prior_decision_id: int | None = None
 
 
 class BulkDraftRow(BaseModel):
@@ -232,6 +238,7 @@ class ErpInspectRequest(BaseModel):
     store_id: str = "default"
     erp_mode: str = "mock"
     reference_date: date | None = None
+    lookback_days: int | None = Field(default=None, ge=1, le=90)
     use_llm: bool = True
     push_feishu: bool = False
     dry_run: bool = True
@@ -302,6 +309,7 @@ class WebDecisionActionRequest(BaseModel):
     old_bid: str = ""
     new_bid: str = ""
     dry_run: bool = True
+    auto_escalate: bool = False
 
 
 class WebDecisionActionResponse(BaseModel):
@@ -313,6 +321,9 @@ class WebDecisionActionResponse(BaseModel):
     handled_at: str
     decision_id: int | None = None
     execution_status: str = "simulated"
+    escalated: bool = False
+    escalation_id: int | None = None
+    assigned_manager: str = ""
     feishu_synced: bool = False
 
 
@@ -355,3 +366,28 @@ class PpcAssistantAskResponse(BaseModel):
     knowledge_source: str = "dify_kb"
     llm_mode: str = "primary_llm"
     citations: list[dict[str, str]] = Field(default_factory=list)
+
+
+class ProductCardUpsertRequest(BaseModel):
+    asin: str = Field(min_length=4, max_length=32)
+    sku: str = ""
+    msku: str = ""
+    brand: str = ""
+    campaigns: list[str] = Field(default_factory=list)
+    selling_price: str = ""
+    currency: str = "USD"
+    target_acos_pct: str = "25.00"
+    breakeven_acos_pct: str = "38.00"
+    lifecycle_stage: Literal["launch", "mature", "clearance"] = "mature"
+    default_negative_level: Literal["auto", "ad_group", "campaign"] = "auto"
+    product_title: str = ""
+    core_features: list[str] = Field(default_factory=list)
+    exclusions: list[str] = Field(default_factory=list)
+    own_brand_terms: list[str] = Field(default_factory=list)
+    competitor_terms: list[str] = Field(default_factory=list)
+
+
+class EscalationReviewRequest(BaseModel):
+    decision: Literal["approve", "reject"]
+    review_note: str = ""
+    dry_run: bool | None = None

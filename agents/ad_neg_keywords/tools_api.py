@@ -7,7 +7,8 @@ import io
 import json
 import sqlite3
 from collections import Counter
-from datetime import date
+from dataclasses import replace as dc_replace
+from datetime import date, timedelta
 from decimal import Decimal
 from pathlib import Path
 from typing import Annotated, Any, Literal
@@ -21,8 +22,12 @@ from agents.ad_neg_keywords.decision_store import (
     _find_snapshot_item,
     _rebuild_card_from_snapshot,
     _to_decimal,
+    create_escalation_and_notify,
+    execute_live_approved_action,
+    extract_breaker_metrics,
     get_feishu_app_bot,
     record_web_decision,
+    review_escalation,
     rollback_decision,
 )
 from agents.ad_neg_keywords.engine import (
@@ -63,6 +68,7 @@ from agents.ad_neg_keywords.models import (
     DifyInspectRequest,
     DifyInspectResponse,
     ErpInspectRequest,
+    EscalationReviewRequest,
     FeishuPushCardRequest,
     InspectionReport,
     InspectionSummary,
@@ -70,6 +76,7 @@ from agents.ad_neg_keywords.models import (
     MultiSiteFeishuPushRequest,
     PpcAssistantAskRequest,
     PpcAssistantAskResponse,
+    ProductCardUpsertRequest,
     TermDecision,
     WebDecisionActionRequest,
     WebDecisionActionResponse,
@@ -78,7 +85,12 @@ from agents.ad_neg_keywords.ngram_analyzer import analyze_ngram_waste
 from agents.ad_neg_keywords.product_cards import (
     build_asin_card_map,
     build_campaign_card_map,
+    build_product_cards_template_csv,
+    card_from_db_row,
+    card_to_db_dict,
     load_product_cards,
+    merge_product_cards,
+    parse_product_cards_file,
 )
 from agents.ad_neg_keywords.qa_assistant import answer_ppc_question
 from agents.ad_neg_keywords.semantic_classifier import SearchTermSemanticClassifier
@@ -231,6 +243,7 @@ def run_inspection_pipeline(
     report: ParsedSearchTermReport,
     data_source: str,
     reference_date: date | None = None,
+    lookback_days: int | None = None,
     thresholds: InspectionThresholds | None = None,
     use_llm: bool = True,
     push_feishu: bool = False,
@@ -242,7 +255,7 @@ def run_inspection_pipeline(
     eff_th, promo_active, _ = get_effective_thresholds(store.db)
     strat_cfg = get_strategy_config(store.db)
     th = thresholds or eff_th
-    cards = load_product_cards()
+    cards = merge_product_cards(load_product_cards(), store.db.list_product_cards())
 
     erp_ctx: ErpBusinessContext | None = None
     if erp_client is not None and erp_client.mode == "live":
@@ -259,6 +272,20 @@ def run_inspection_pipeline(
         if reference_date is not None
         else (site_today(report.site) if data_source == "erp_live" else None)
     )
+    if lookback_days is not None and report.rows and not report.is_summary_report:
+        anchor_date = ref_date if ref_date is not None else max(r.report_date for r in report.rows)
+        min_allowed = anchor_date - timedelta(days=lookback_days - 1)
+        filtered_rows = [r for r in report.rows if r.report_date >= min_allowed]
+        if filtered_rows:
+            report = dc_replace(
+                report,
+                rows=filtered_rows,
+                total_rows=len(filtered_rows),
+                min_date=min(r.report_date for r in filtered_rows),
+                max_date=max(r.report_date for r in filtered_rows),
+            )
+        else:
+            report = dc_replace(report, rows=[], total_rows=0)
     agg = aggregate_search_terms(report, reference_date=ref_date, thresholds=th)
     bucketed = prefilter_and_bucket(
         agg.terms,
@@ -359,6 +386,23 @@ def run_inspection_pipeline(
                         d.proposed_bid = clamp_site_bid(
                             tgt.current_bid * (Decimal("1") + pct / Decimal("100")), d.site
                         )
+
+    handled_map = store.db.get_recent_handled_decisions(
+        report.site, store_id=report.store_id, days=14
+    )
+    for d in decisions:
+        prior = handled_map.get((d.campaign_name, normalize_term(d.customer_search_term)))
+        if prior:
+            d.prior_action = str(prior["action"])
+            d.prior_handled_at = str(prior["handled_at"])
+            d.prior_decision_id = int(prior["decision_id"])
+    for g in ngram_findings:
+        norm_ng = normalize_term(g.ngram)
+        prior = handled_map.get((",".join(g.campaigns), norm_ng)) or handled_map.get(("", norm_ng))
+        if prior:
+            g.prior_action = str(prior["action"])
+            g.prior_handled_at = str(prior["handled_at"])
+            g.prior_decision_id = int(prior["decision_id"])
 
     term_map = {
         (t.store_id, t.site, t.campaign_name, normalize_term(t.customer_search_term)): t
@@ -718,12 +762,26 @@ def push_all_sites_feishu_card(
         raise HTTPException(status_code=400, detail=str(exc)) from exc
 
 
+def _parse_upload_or_400(
+    raw: bytes, *, site: str, filename: str, store_id: str, attribution_delay_days: int | None
+) -> tuple[ParsedSearchTermReport, InspectionThresholds | None]:
+    try:
+        report = parse_search_term_report(raw, site=site, filename=filename, store_id=store_id)
+    except (MissingRequiredColumnsError, SearchTermParseError, ValueError) as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    if attribution_delay_days is None:
+        return report, None
+    eff_th, _, _ = get_effective_thresholds(DecisionStore().db)
+    return report, eff_th.model_copy(update={"attribution_delay_days": attribution_delay_days})
+
+
 @router.post("/inspect/upload", response_model=InspectionReport)
 async def inspect_uploaded_report(
     file: Annotated[UploadFile, File(description="亚马逊后台导出的 SP 搜索词报告 (.csv / .xlsx)")],
     site: Annotated[str, Form()] = "US",
     store_id: Annotated[str, Form()] = "default",
     attribution_delay_days: Annotated[int | None, Form(ge=0, le=14)] = None,
+    lookback_days: Annotated[int | None, Form(ge=1, le=90)] = None,
     reference_date: Annotated[date | None, Form()] = None,
     use_llm: Annotated[bool, Form()] = True,
     push_feishu: Annotated[bool, Form()] = False,
@@ -733,25 +791,18 @@ async def inspect_uploaded_report(
 ) -> InspectionReport:
     """【离线表保底入口】接收手动上传的 CSV/XLSX 报表并输出巡检诊断报告。"""
     _resolve_id(x_session_token=x_session_token, x_operator_role=x_operator_role, store_id=store_id)
-    try:
-        report = parse_search_term_report(
-            await file.read(),
-            site=site,
-            filename=file.filename or "uploaded_report.csv",
-            store_id=store_id,
-        )
-    except (MissingRequiredColumnsError, SearchTermParseError, ValueError) as exc:
-        raise HTTPException(status_code=400, detail=str(exc)) from exc
-    eff_th, _, _ = get_effective_thresholds(DecisionStore().db)
-    override_th = (
-        eff_th.model_copy(update={"attribution_delay_days": attribution_delay_days})
-        if attribution_delay_days is not None
-        else None
+    report, override_th = _parse_upload_or_400(
+        await file.read(),
+        site=site,
+        filename=file.filename or "uploaded_report.csv",
+        store_id=store_id,
+        attribution_delay_days=attribution_delay_days,
     )
     return run_inspection_pipeline(
         report=report,
         data_source="offline_upload",
         reference_date=reference_date,
+        lookback_days=lookback_days,
         thresholds=override_th,
         use_llm=use_llm,
         push_feishu=push_feishu,
@@ -769,9 +820,14 @@ def inspect_via_erp(
     _resolve_id(
         x_session_token=x_session_token, x_operator_role=x_operator_role, store_id=req.store_id
     )
+    start_d: date | None = None
+    end_d: date | None = None
+    if req.erp_mode == "live" and req.lookback_days is not None:
+        end_d = req.reference_date or site_today(req.site)
+        start_d = end_d - timedelta(days=req.lookback_days - 1)
     try:
         report, source_tag = _erp_client(req.erp_mode).fetch_search_term_report(
-            site=req.site, store_id=req.store_id
+            site=req.site, start_date=start_d, end_date=end_d, store_id=req.store_id
         )
     except (ErpClientError, SearchTermParseError, ValueError) as exc:
         raise HTTPException(status_code=503, detail=str(exc)) from exc
@@ -779,6 +835,7 @@ def inspect_via_erp(
         report=report,
         data_source=source_tag,
         reference_date=req.reference_date,
+        lookback_days=req.lookback_days,
         thresholds=req.thresholds,
         use_llm=req.use_llm,
         push_feishu=req.push_feishu,
@@ -792,6 +849,7 @@ async def export_bulk_csv_from_upload(
     site: Annotated[str, Form()] = "US",
     store_id: Annotated[str, Form()] = "default",
     attribution_delay_days: Annotated[int | None, Form(ge=0, le=14)] = None,
+    lookback_days: Annotated[int | None, Form(ge=1, le=90)] = None,
     reference_date: Annotated[date | None, Form()] = None,
     use_llm: Annotated[bool, Form()] = False,
     csv_format: Annotated[str, Form()] = "audit_draft",
@@ -800,25 +858,18 @@ async def export_bulk_csv_from_upload(
 ) -> Response:
     """直接导出可用于亚马逊后台人工复核导入的 Bulk 操作草稿 CSV（UTF-8-SIG）。"""
     _resolve_id(x_session_token=x_session_token, x_operator_role=x_operator_role, store_id=store_id)
-    try:
-        report = parse_search_term_report(
-            await file.read(),
-            site=site,
-            filename=file.filename or "report.csv",
-            store_id=store_id,
-        )
-    except (MissingRequiredColumnsError, SearchTermParseError, ValueError) as exc:
-        raise HTTPException(status_code=400, detail=str(exc)) from exc
-    eff_th, _, _ = get_effective_thresholds(DecisionStore().db)
-    override_th = (
-        eff_th.model_copy(update={"attribution_delay_days": attribution_delay_days})
-        if attribution_delay_days is not None
-        else None
+    report, override_th = _parse_upload_or_400(
+        await file.read(),
+        site=site,
+        filename=file.filename or "report.csv",
+        store_id=store_id,
+        attribution_delay_days=attribution_delay_days,
     )
     insp = run_inspection_pipeline(
         report=report,
         data_source="offline_upload",
         reference_date=reference_date,
+        lookback_days=lookback_days,
         thresholds=override_th,
         use_llm=use_llm,
         push_feishu=False,
@@ -864,36 +915,13 @@ def apply_ad_actions(
         )
         item_id = str(act.get("item_id") or "")
         snap_item = _find_snapshot_item(snap["card_kwargs"], item_id) if (snap and item_id) else {}
-        orders_raw = (
-            snap_item.get("orders", act.get("orders_7d", 0))
-            if snap_item
-            else act.get("orders_7d", 0)
-        )
-        share_raw = (
-            snap_item.get("spend_share_pct", act.get("spend_share_pct", "0"))
-            if snap_item
-            else act.get("spend_share_pct", "0")
-        )
-        bid_pct_raw = (
-            snap_item.get("bid_change_pct", act.get("bid_change_pct", "0"))
-            if snap_item
-            else act.get("bid_change_pct", "0")
-        )
-        inv_warn = str(
-            (snap_item.get("inventory_warning") if snap_item else "")
-            or act.get("inventory_warning")
-            or ""
-        )
-        try:
-            orders_val = int(str(orders_raw or 0))
-        except ValueError:
-            orders_val = 0
+        orders_val, share_val, bid_pct_val, inv_warn = extract_breaker_metrics(act, snap_item)
         cb = evaluate_circuit_breaker(
             action_category=cat,
             operator_role=identity.role,
-            spend_share_pct=_to_decimal(share_raw),
+            spend_share_pct=share_val,
             orders_7d=orders_val,
-            bid_change_pct=_to_decimal(bid_pct_raw),
+            bid_change_pct=bid_pct_val,
             inventory_warning=inv_warn,
             max_spend_share_pct=strat_cfg.breaker_spend_share_pct,
             max_bid_down_pct=strat_cfg.breaker_max_bid_down_pct,
@@ -1005,19 +1033,9 @@ def submit_web_decision(
         else ("harvest" if req.action == "approve_harvest" else "negative")
     )
     snap_item = _find_snapshot_item(snap["card_kwargs"], req.item_id) if snap is not None else {}
-    if snap_item:
-        try:
-            eff_orders = int(str(snap_item.get("orders", req.orders_7d) or 0))
-        except ValueError:
-            eff_orders = req.orders_7d
-        eff_share = _to_decimal(snap_item.get("spend_share_pct", str(req.spend_share_pct)))
-        eff_bid_pct = _to_decimal(snap_item.get("bid_change_pct", str(req.bid_change_pct)))
-        eff_inv_warn = str(snap_item.get("inventory_warning") or req.inventory_warning or "")
-    else:
-        eff_orders = req.orders_7d
-        eff_share = req.spend_share_pct
-        eff_bid_pct = req.bid_change_pct
-        eff_inv_warn = req.inventory_warning
+    eff_orders, eff_share, eff_bid_pct, eff_inv_warn = extract_breaker_metrics(
+        req.model_dump(), snap_item
+    )
 
     if req.action in {"approve", "approve_bid_down", "approve_harvest"}:
         strat_cfg = get_strategy_config(store.db)
@@ -1032,6 +1050,59 @@ def submit_web_decision(
             max_bid_down_pct=strat_cfg.breaker_max_bid_down_pct,
         )
         if not cb.allowed:
+            if cb.requires_manager_approval and not cb.hard_blocked and req.auto_escalate:
+                esc, is_dup = create_escalation_and_notify(
+                    store,
+                    payload={
+                        "card_id": req.card_id,
+                        "item_id": req.item_id,
+                        "store_id": effective_store_id,
+                        "site": req.site.upper(),
+                        "action": req.action,
+                        "action_category": cat,
+                        "search_term": req.search_term,
+                        "match_type": req.match_type,
+                        "campaign_id": req.campaign_id,
+                        "ad_group_id": req.ad_group_id,
+                        "target_id": req.target_id,
+                        "asin": req.asin,
+                        "spend_7d": req.spend_7d,
+                        "currency": req.currency,
+                        "orders_7d": eff_orders,
+                        "spend_share_pct": str(eff_share),
+                        "bid_change_pct": str(eff_bid_pct),
+                        "inventory_warning": eff_inv_warn,
+                        "old_bid": req.old_bid,
+                        "new_bid": req.new_bid,
+                        "dry_run": req.dry_run,
+                        "requester_name": identity.user_name,
+                        "requester_role": identity.role,
+                    },
+                    blocked_reasons=cb.blocked_reasons,
+                )
+                mgr_name = str(esc.get("assigned_manager_name") or "广告主管")
+                esc_id = int(esc["id"])
+                prefix = (
+                    "该项已在待批队列中，无需重复转交"
+                    if is_dup
+                    else "当前权限受限，已自动转交主管"
+                )
+                return WebDecisionActionResponse(
+                    toast_type="warning",
+                    toast_content=(
+                        f"{prefix}【{mgr_name}】二级审批（工单 #{esc_id}）："
+                        f"{'；'.join(cb.blocked_reasons)}"
+                    ),
+                    item_id=req.item_id,
+                    action=req.action,
+                    dry_run=req.dry_run,
+                    handled_at=str(esc.get("updated_at") or "").replace("T", " ")[:19],
+                    decision_id=None,
+                    execution_status="pending_manager_approval",
+                    escalated=True,
+                    escalation_id=esc_id,
+                    assigned_manager=mgr_name,
+                )
             raise HTTPException(status_code=403, detail="；".join(cb.blocked_reasons))
     if cat == "negative" and is_asin_term(req.search_term):
         eff_match_type = "NEGATIVE_PRODUCT_TARGETING"
@@ -1083,47 +1154,21 @@ def submit_web_decision(
     ):
         db = store.db
         try:
-            if (
-                req.action == "approve"
-                and req.item_id.startswith("ngram_")
-                and "," in req.campaign_id
-            ):
-                camp_ids = [c.strip() for c in req.campaign_id.split(",") if c.strip()]
-                receipts = [
-                    execute_approved_action(
-                        client=_erp_client("live"),
-                        action_category=cat,
-                        campaign_id=cid,
-                        search_term=req.search_term,
-                        match_type=eff_match_type,
-                        ad_group_id=eff_ad_group_id,
-                        target_id=req.target_id,
-                        new_bid=Decimal(req.new_bid) if req.new_bid else None,
-                        reason=req.reason_note or "企业工作台审批确认",
-                        site=req.site,
-                        currency=req.currency,
-                        dry_run=False,
-                    )
-                    for cid in camp_ids
-                ]
-                executed_flag = bool(receipts) and all(bool(r.get("executed")) for r in receipts)
-                receipt = {"executed": executed_flag, "multi_campaign_receipts": receipts}
-            else:
-                receipt = execute_approved_action(
-                    client=_erp_client("live"),
-                    action_category=cat,
-                    campaign_id=req.campaign_id,
-                    search_term=req.search_term,
-                    match_type=eff_match_type,
-                    ad_group_id=eff_ad_group_id,
-                    target_id=req.target_id,
-                    new_bid=Decimal(req.new_bid) if req.new_bid else None,
-                    reason=req.reason_note or "企业工作台审批确认",
-                    site=req.site,
-                    currency=req.currency,
-                    dry_run=False,
-                )
-                executed_flag = bool(receipt.get("executed"))
+            executed_flag, receipt = execute_live_approved_action(
+                _erp_client("live"),
+                action_category=cat,
+                item_id=req.item_id,
+                campaign_id=req.campaign_id,
+                search_term=req.search_term,
+                match_type=eff_match_type,
+                ad_group_id=eff_ad_group_id,
+                target_id=req.target_id,
+                new_bid=Decimal(req.new_bid) if req.new_bid else None,
+                reason=req.reason_note or "企业工作台审批确认",
+                site=req.site,
+                currency=req.currency,
+                executor=execute_approved_action,
+            )
             exec_status = "executed" if executed_flag else "pending_manual"
             db.update_decision_execution(
                 int(dec_id),
@@ -1682,6 +1727,149 @@ def export_enterprise_bad_cases(
 ) -> dict[str, Any]:
     _resolve_id(x_session_token=x_session_token, x_operator_role=x_operator_role)
     return export_bad_cases_to_evals(DecisionStore().db)
+
+
+@router.get("/enterprise/product-cards")
+def list_enterprise_product_cards(
+    x_session_token: Annotated[str, Header()] = "",
+    x_operator_role: Annotated[str, Header()] = "operator",
+) -> dict[str, Any]:
+    """查询全部生效商品属性卡（SQLite 在线维护卡覆盖默认 Markdown 卡）。"""
+    _resolve_id(x_session_token=x_session_token, x_operator_role=x_operator_role)
+    db_rows = DecisionStore().db.list_product_cards()
+    db_asins = {str(r.get("asin") or "").strip().upper() for r in db_rows}
+    items = [
+        {**card_to_db_dict(card_from_db_row(r)), "source": "db", "updated_at": r.get("updated_at")}
+        for r in db_rows
+    ] + [
+        {**card_to_db_dict(c), "source": "default_md", "updated_at": ""}
+        for c in load_product_cards()
+        if c.asin.strip().upper() not in db_asins
+    ]
+    return {"count": len(items), "db_count": len(db_rows), "items": items}
+
+
+@router.get("/enterprise/product-cards/template")
+def download_product_cards_template(
+    x_session_token: Annotated[str, Header()] = "",
+    x_operator_role: Annotated[str, Header()] = "operator",
+) -> Response:
+    """下载商品属性卡批量导入 CSV 模板（UTF-8-SIG）。"""
+    _resolve_id(x_session_token=x_session_token, x_operator_role=x_operator_role)
+    return Response(
+        content=build_product_cards_template_csv().encode("utf-8"),
+        media_type="text/csv; charset=utf-8",
+        headers={"Content-Disposition": 'attachment; filename="product_cards_template.csv"'},
+    )
+
+
+@router.post("/enterprise/product-cards")
+def upsert_enterprise_product_card(
+    req: ProductCardUpsertRequest,
+    x_session_token: Annotated[str, Header()] = "",
+    x_operator_role: Annotated[str, Header()] = "operator",
+) -> dict[str, Any]:
+    """新增或更新单条商品属性卡（持久化至 SQLite，下一次巡检立即生效）。"""
+    identity = _resolve_id(x_session_token=x_session_token, x_operator_role=x_operator_role)
+    saved = DecisionStore().db.upsert_product_card(
+        req.model_dump(), updated_by=identity.user_name
+    )
+    return {"ok": True, "item": {**card_to_db_dict(card_from_db_row(saved)), "source": "db"}}
+
+
+@router.post("/enterprise/product-cards/import")
+async def import_enterprise_product_cards(
+    file: Annotated[UploadFile, File(description="商品属性卡文件 (.csv / .xlsx / .md)")],
+    x_session_token: Annotated[str, Header()] = "",
+    x_operator_role: Annotated[str, Header()] = "operator",
+) -> dict[str, Any]:
+    """批量导入 CSV / Excel / Markdown 商品属性卡并覆盖更新本地数据库。"""
+    identity = _resolve_id(x_session_token=x_session_token, x_operator_role=x_operator_role)
+    try:
+        cards = parse_product_cards_file(
+            await file.read(), filename=file.filename or "product_cards.csv"
+        )
+    except Exception as exc:
+        raise HTTPException(status_code=400, detail=f"属性卡解析失败：{exc}") from exc
+    db = DecisionStore().db
+    saved_items = [
+        {
+            **card_to_db_dict(
+                card_from_db_row(
+                    db.upsert_product_card(card_to_db_dict(c), updated_by=identity.user_name)
+                )
+            ),
+            "source": "db",
+        }
+        for c in cards
+    ]
+    return {
+        "ok": True,
+        "imported_count": len(saved_items),
+        "asins": [it["asin"] for it in saved_items],
+        "items": saved_items,
+    }
+
+
+@router.delete("/enterprise/product-cards/{asin}")
+def delete_enterprise_product_card(
+    asin: str,
+    x_session_token: Annotated[str, Header()] = "",
+    x_operator_role: Annotated[str, Header()] = "operator",
+) -> dict[str, Any]:
+    """删除在线维护的自定义商品属性卡（若存在同名默认卡则自动回退）。"""
+    _resolve_id(x_session_token=x_session_token, x_operator_role=x_operator_role)
+    if not DecisionStore().db.delete_product_card(asin):
+        raise HTTPException(status_code=404, detail=f"未在在线属性卡库中找到 ASIN {asin}")
+    return {"deleted": True, "asin": asin.strip().upper()}
+
+
+@router.get("/enterprise/escalations")
+def list_enterprise_escalations(
+    status: str | None = None,
+    limit: int = 50,
+    x_session_token: Annotated[str, Header()] = "",
+    x_operator_role: Annotated[str, Header()] = "operator",
+) -> dict[str, Any]:
+    """查询待主管/管理员二级审批的转交工单列表（按授权店铺隔离）。"""
+    identity = _resolve_id(x_session_token=x_session_token, x_operator_role=x_operator_role)
+    items = DecisionStore().db.list_escalations(
+        status=status, allowed_stores=identity.allowed_stores, limit=limit
+    )
+    pending_cnt = sum(1 for it in items if it.get("status") == "pending")
+    return {"count": len(items), "pending_count": pending_cnt, "items": items}
+
+
+@router.post("/enterprise/escalations/{escalation_id}/review")
+def review_enterprise_escalation(
+    escalation_id: int,
+    req: EscalationReviewRequest,
+    x_session_token: Annotated[str, Header()] = "",
+    x_operator_role: Annotated[str, Header()] = "operator",
+) -> dict[str, Any]:
+    """主管/管理员审批或驳回运营转交的二级审批工单。"""
+    identity = _resolve_id(
+        x_session_token=x_session_token, x_operator_role=x_operator_role, require_mgr=True
+    )
+    store = DecisionStore()
+    esc = store.db.get_escalation(escalation_id)
+    if esc is None:
+        raise HTTPException(status_code=404, detail=f"未找到二级审批转交工单 #{escalation_id}")
+    try:
+        require_store_access(identity, str(esc.get("store_id") or "default"))
+        return review_escalation(
+            store,
+            escalation_id=escalation_id,
+            decision=req.decision,
+            reviewer_name=identity.user_name,
+            reviewer_role=identity.role,
+            review_note=req.review_note,
+            dry_run=req.dry_run,
+        )
+    except PermissionError as exc:
+        raise HTTPException(status_code=403, detail=str(exc)) from exc
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
 
 
 @router.post("/assistant/ask", response_model=PpcAssistantAskResponse)

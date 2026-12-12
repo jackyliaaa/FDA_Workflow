@@ -60,17 +60,6 @@
     .upload-zone.dragover { border-color:var(--primary); background:var(--primary-soft); }
     .alert-banner { display:none; padding:10px 14px; border-radius:8px; margin-bottom:14px; font-size:13px; background:var(--warning-soft); border:1px solid #ffd591; color:#ad4e00; }
     .kpi-grid { display:grid; grid-template-columns:repeat(4,1fr); gap:12px; margin-bottom:16px; }
-    .kpi-grid-6 { display:grid; grid-template-columns:repeat(3,1fr); gap:12px; margin-bottom:16px; }
-    .review-charts { display:grid; grid-template-columns:1.3fr 1fr; gap:14px; margin-bottom:16px; }
-    .trend-bars { display:flex; align-items:flex-end; gap:6px; height:136px; padding:10px 4px 0; border-bottom:1px solid var(--border); }
-    .trend-col { flex:1; min-width:14px; display:flex; flex-direction:column; align-items:center; gap:4px; height:100%; justify-content:flex-end; }
-    .trend-bar-wrap { width:100%; max-width:22px; display:flex; flex-direction:column; justify-content:flex-end; height:104px; gap:1px; }
-    .trend-bar-app { background:var(--primary); border-radius:3px 3px 0 0; min-height:2px; }
-    .trend-bar-rej { background:#f04438; border-radius:2px 2px 0 0; min-height:2px; }
-    .trend-lbl { font-size:10px; color:var(--text-muted); writing-mode:horizontal-tb; white-space:nowrap; }
-    .progress-row { display:flex; align-items:center; gap:10px; margin-bottom:10px; font-size:12px; }
-    .progress-track { flex:1; height:8px; border-radius:999px; background:#f2f4f7; overflow:hidden; }
-    .progress-fill { height:100%; border-radius:999px; background:var(--primary); }
     .rv-panel { display:none; } .rv-panel.active { display:block; }
     .st-panel { display:none; } .st-panel.active { display:block; }
     .preset-grid { display:grid; grid-template-columns:repeat(4,1fr); gap:10px; margin-bottom:14px; }
@@ -83,7 +72,7 @@
     .diag-card { border:1px solid var(--border); border-radius:8px; padding:12px 14px; background:#fafbfc; }
     .preview-bar { padding:9px 12px; border-radius:8px; background:var(--info-soft); color:#0958d9; font-size:12px; margin-bottom:14px; border:1px solid #bae0ff; }
     .form-grid { display:grid; grid-template-columns:repeat(3,1fr); gap:14px; }
-    @media (max-width:960px) { .sidebar{display:none;} .mobile-fba-link{display:inline-flex;} .kpi-grid,.kpi-grid-6,.review-charts,.preset-grid,.diag-grid,.form-grid{grid-template-columns:repeat(2,1fr);} .btn-group{margin-left:0;} }
+    @media (max-width:960px) { .sidebar{display:none;} .mobile-fba-link{display:inline-flex;} .kpi-grid,.preset-grid,.diag-grid,.form-grid{grid-template-columns:repeat(2,1fr);} .btn-group{margin-left:0;} }
     .kpi-card { background:#fff; border:1px solid var(--border); border-radius:var(--radius); padding:14px 16px; box-shadow:var(--shadow); }
     .kpi-label { font-size:12px; color:var(--text-secondary); }
     .kpi-value { font-size:22px; font-weight:700; margin:4px 0; }
@@ -101,6 +90,8 @@
     .tag-red { background:var(--danger-soft); color:var(--danger); } .tag-orange { background:var(--warning-soft); color:var(--warning); }
     .tag-green { background:var(--success-soft); color:var(--success); } .tag-blue { background:var(--info-soft); color:var(--info); } .tag-grey { background:#f2f3f5; color:var(--text-secondary); }
     .empty-state { text-align:center; padding:32px 16px; color:var(--text-muted); }
+    tr.row-handled td { opacity:0.56; background:#f5f6f8 !important; color:var(--text-muted) !important; }
+    tr.row-handled .term-main, tr.row-handled strong { color:var(--text-secondary) !important; }
     .toast-container { position:fixed; top:18px; right:20px; z-index:9999; display:flex; flex-direction:column; gap:8px; }
     .toast { background:#1f2329; color:#fff; padding:10px 14px; border-radius:8px; font-size:13px; box-shadow:0 8px 20px rgba(0,0,0,.16); max-width:380px; }
     .toast.success{background:#008a20;} .toast.error{background:#cb272d;} .toast.warning{background:#d25f00;}
@@ -128,20 +119,20 @@
   </style>
   <style>
     [data-theme="dark"] { --bg:#0b0f19; --surface:#131a2a; --border:#232f46; --border-strong:#33415c; --text:#f1f5f9; --text-secondary:#94a3b8; --text-muted:#64748b; --primary:#4c8dff; --primary-soft:rgba(76,141,255,.16); --danger:#f87171; --danger-soft:rgba(239,68,68,.16); --warning:#fbbf24; --warning-soft:rgba(245,158,11,.16); --success:#34d399; --success-soft:rgba(16,185,129,.16); --info:#60a5fa; --info-soft:rgba(59,130,246,.16); }
-    [data-theme="dark"] .sidebar, [data-theme="dark"] .card, [data-theme="dark"] .kpi-card, [data-theme="dark"] .btn, [data-theme="dark"] .qa-drawer, [data-theme="dark"] .qa-foot, [data-theme="dark"] .modal, [data-theme="dark"] .feishu-card-mock, [data-theme="dark"] .chart-box, [data-theme="dark"] .evidence-box, [data-theme="dark"] .queue-item, [data-theme="dark"] .qa-msg.bot { background:var(--surface) !important; color:var(--text) !important; border-color:var(--border) !important; }
+    [data-theme="dark"] .sidebar, [data-theme="dark"] .card, [data-theme="dark"] .kpi-card, [data-theme="dark"] .btn, [data-theme="dark"] .qa-drawer, [data-theme="dark"] .qa-foot, [data-theme="dark"] .modal, [data-theme="dark"] .qa-msg.bot { background:var(--surface) !important; color:var(--text) !important; border-color:var(--border) !important; }
     [data-theme="dark"] .status-box { background:transparent !important; border-top-color:var(--border) !important; }
-    [data-theme="dark"] th, [data-theme="dark"] .table-wrap, [data-theme="dark"] input, [data-theme="dark"] select, [data-theme="dark"] textarea, [data-theme="dark"] .tab, [data-theme="dark"] .detail-row td, [data-theme="dark"] .upload-zone, [data-theme="dark"] .upload-field, [data-theme="dark"] .preset-card, [data-theme="dark"] .diag-card, [data-theme="dark"] .cite-box, [data-theme="dark"] .qa-head, [data-theme="dark"] .qa-quick, [data-theme="dark"] .qa-msgs, [data-theme="dark"] .qa-chip, [data-theme="dark"] pre, [data-theme="dark"] #card-preview { background:#0f1624 !important; color:var(--text) !important; border-color:var(--border) !important; }
+    [data-theme="dark"] th, [data-theme="dark"] .table-wrap, [data-theme="dark"] input, [data-theme="dark"] select, [data-theme="dark"] textarea, [data-theme="dark"] .tab, [data-theme="dark"] .upload-zone, [data-theme="dark"] .preset-card, [data-theme="dark"] .diag-card, [data-theme="dark"] .qa-head, [data-theme="dark"] .qa-quick, [data-theme="dark"] .qa-msgs, [data-theme="dark"] .qa-chip, [data-theme="dark"] pre { background:#0f1624 !important; color:var(--text) !important; border-color:var(--border) !important; }
     [data-theme="dark"] tr:hover td, [data-theme="dark"] tbody tr:hover { background:#1a2438 !important; }
-    [data-theme="dark"] .nav-item:hover, [data-theme="dark"] button.nav-item:hover, [data-theme="dark"] a.nav-item:hover, [data-theme="dark"] .btn:hover:not(:disabled), [data-theme="dark"] .tab:hover, [data-theme="dark"] .queue-item:hover { background:#1e293b !important; color:var(--text) !important; border-color:#475569 !important; }
-    [data-theme="dark"] .nav-item.active, [data-theme="dark"] button.nav-item.active, [data-theme="dark"] .nav-item[aria-current="page"], [data-theme="dark"] .queue-item.selected, [data-theme="dark"] .upload-zone:hover, [data-theme="dark"] .upload-zone.dragover, [data-theme="dark"] .preset-card:hover, [data-theme="dark"] .preset-card.active, [data-theme="dark"] .qa-chip:hover { background:var(--primary-soft) !important; color:#93c5fd !important; border-color:var(--primary) !important; }
+    [data-theme="dark"] tr.row-handled td { opacity:0.58; background:#0c111d !important; color:var(--text-muted) !important; }
+    [data-theme="dark"] tr.row-handled .term-main, [data-theme="dark"] tr.row-handled strong { color:var(--text-secondary) !important; }
+    [data-theme="dark"] .nav-item:hover, [data-theme="dark"] button.nav-item:hover, [data-theme="dark"] a.nav-item:hover, [data-theme="dark"] .btn:hover:not(:disabled), [data-theme="dark"] .tab:hover { background:#1e293b !important; color:var(--text) !important; border-color:#475569 !important; }
+    [data-theme="dark"] .nav-item.active, [data-theme="dark"] button.nav-item.active, [data-theme="dark"] .nav-item[aria-current="page"], [data-theme="dark"] .upload-zone:hover, [data-theme="dark"] .upload-zone.dragover, [data-theme="dark"] .preset-card:hover, [data-theme="dark"] .preset-card.active, [data-theme="dark"] .qa-chip:hover { background:var(--primary-soft) !important; color:#93c5fd !important; border-color:var(--primary) !important; }
     [data-theme="dark"] .btn-primary, [data-theme="dark"] .btn.active-nav, [data-theme="dark"] .btn[aria-current="page"], [data-theme="dark"] .tab.active { background:var(--primary) !important; color:#fff !important; border-color:var(--primary) !important; }
     [data-theme="dark"] .btn-primary:hover:not(:disabled), [data-theme="dark"] .tab.active:hover { background:#3b7bf6 !important; color:#fff !important; }
     [data-theme="dark"] .btn-approve { background:var(--success-soft) !important; color:var(--success) !important; border-color:rgba(16,185,129,.4) !important; }
     [data-theme="dark"] .btn-reject, [data-theme="dark"] .btn-danger { background:var(--danger-soft) !important; color:var(--danger) !important; border-color:rgba(239,68,68,.4) !important; }
-    [data-theme="dark"] .btn-warn { background:var(--warning-soft) !important; color:var(--warning) !important; border-color:rgba(245,158,11,.4) !important; }
-    [data-theme="dark"] .nav-badge, [data-theme="dark"] .tag-grey, [data-theme="dark"] .tag-no_demand, [data-theme="dark"] .progress-track, [data-theme="dark"] .byte-track, [data-theme="dark"] .waterfall-bar { background:#1e293b !important; color:var(--text-secondary) !important; }
-    [data-theme="dark"] .rbac-pill, [data-theme="dark"] .preview-bar, [data-theme="dark"] .context-bar, [data-theme="dark"] .brief-box, [data-theme="dark"] .banner-pii { color:#93c5fd !important; border-color:rgba(59,130,246,.35) !important; }
-    [data-theme="dark"] .guard-pill { border-color:rgba(16,185,129,.35) !important; }
+    [data-theme="dark"] .nav-badge, [data-theme="dark"] .tag-grey { background:#1e293b !important; color:var(--text-secondary) !important; }
+    [data-theme="dark"] .preview-bar { color:#93c5fd !important; border-color:rgba(59,130,246,.35) !important; }
   </style>
 </head>
 <body>
@@ -173,7 +164,6 @@
     <div class="page-header">
       <div>
         <h1 class="page-title">PPC 搜索词巡检</h1>
-        <div class="page-desc">确定性计算 + AI 语义诊断 + 一键审批留痕</div>
         <div class="header-nav">
           <button type="button" class="btn" data-view="view-inspect" aria-current="page">巡检</button>
           <button type="button" class="btn" data-view="view-roi">复盘</button>
@@ -199,6 +189,28 @@
           </div>
           <div class="field"><label for="source-select">数据来源</label>
             <select id="source-select" style="width:196px;"><option value="live">实时拉取 ERP 数据</option><option value="mock">演示数据集（Mock ERP）</option><option value="upload">上传离线报表（CSV / Excel）</option></select>
+          </div>
+          <div class="field"><label for="lookback-days-select">巡检周期</label>
+            <select id="lookback-days-select" style="width:136px;">
+              <optgroup label="1-7 天">
+                <option value="1">近 1 天</option>
+                <option value="2">近 2 天</option>
+                <option value="3">近 3 天</option>
+                <option value="4">近 4 天</option>
+                <option value="5">近 5 天</option>
+                <option value="6">近 6 天</option>
+                <option value="7">近 7 天</option>
+              </optgroup>
+              <optgroup label="8-14 天">
+                <option value="8">近 8 天</option>
+                <option value="9">近 9 天</option>
+                <option value="10">近 10 天</option>
+                <option value="11">近 11 天</option>
+                <option value="12">近 12 天</option>
+                <option value="13">近 13 天</option>
+                <option value="14" selected>近 14 天</option>
+              </optgroup>
+            </select>
           </div>
           <label class="checkbox-field"><input id="use-llm-checkbox" type="checkbox" checked /><span>启用 AI 智能语义诊断</span></label>
           <div class="btn-group">
@@ -241,12 +253,14 @@
             <tbody id="decision-tbody"><tr><td colspan="6" class="empty-state">请点击右上角 <strong>「▶ 开始巡检」</strong> 获取今日广告搜索词诊断建议。</td></tr></tbody>
           </table>
         </div>
+        <div id="decision-pagination" class="pager" style="display:none;"></div>
         <div id="ngram-table-wrap" class="table-wrap" style="display:none;">
           <table>
             <thead><tr><th>问题词根</th><th>粒度与关联活动</th><th>零单搜索词数</th><th>累计点击</th><th>累计浪费花费</th><th>代表词示例</th><th>运营审批操作</th></tr></thead>
             <tbody id="ngram-tbody"><tr><td colspan="7" class="empty-state">暂无跨多词的烧钱词根预警（单条高点击零单词请在「建议否词」中处理）</td></tr></tbody>
           </table>
         </div>
+        <div id="ngram-pagination" class="pager" style="display:none;"></div>
         <details id="approval-whitelist" style="margin-top:14px;">
           <summary class="disclosure-title">审批白名单</summary>
           <p>驳回建议时，该搜索词会加入白名单，在冷却期内跳过重复建议。</p>
@@ -258,6 +272,18 @@
           </div>
           <div id="whitelist-pagination" class="pager" style="display:none;"></div>
         </details>
+      </section>
+      <section class="card">
+        <div class="toolbar" style="margin-bottom:8px;">
+          <div style="font-weight:700;font-size:15px;">📨 待主管二级审批转交单 (<span id="esc-pending-count">0</span>)</div>
+          <button id="btn-refresh-escalations" class="btn btn-sm">🔄 刷新转交单</button>
+        </div>
+        <div class="table-wrap">
+          <table>
+            <thead><tr><th>工单</th><th>时间 / 申请人</th><th>站点 / 店铺</th><th>申请动作 &amp; 搜索词</th><th>转交原因</th><th>指派主管 / 状态</th><th>主管审批</th></tr></thead>
+            <tbody id="escalations-tbody"><tr><td colspan="7" class="empty-state">暂无待主管审批的转交工单</td></tr></tbody>
+          </table>
+        </div>
       </section>
       <section class="card">
         <div class="toolbar" style="margin-bottom:8px;"><div style="font-weight:700;font-size:15px;">📜 最近审批操作留痕（支持一键撤销回滚）</div><button id="btn-refresh-logs" class="btn btn-sm">🔄 刷新留痕</button></div>
@@ -286,6 +312,7 @@
           <button type="button" class="tab" data-st="st-routing">👥 多店铺飞书路由</button>
           <button type="button" class="tab" data-st="st-rbac">🔐 团队权限与店铺隔离</button>
           <button type="button" class="tab" data-st="st-badcases">🧪 模型调优与 Bad Case</button>
+          <button type="button" class="tab" data-st="st-cards">🏷️ 商品属性卡</button>
           <button type="button" class="tab" data-st="st-diag">🩺 系统连接与安全护栏</button>
         </div>
       </section>
@@ -402,6 +429,41 @@
         </div>
       </section>
 
+      <section id="st-cards" class="card st-panel">
+        <div class="toolbar">
+          <div><div style="font-weight:700;font-size:15px;">🏷️ 商品属性卡管理与批量导入</div><div style="font-size:12px;color:var(--text-secondary);">维护 ASIN 售价、目标 ACOS、自有品牌词（防误杀）与不兼容排除项；支持 CSV / Excel / MD 批量导入</div></div>
+          <div class="action-row">
+            <button id="btn-refresh-cards" type="button" class="btn btn-sm">🔄 刷新</button>
+            <button id="btn-download-card-tpl" type="button" class="btn btn-sm">📥 下载模板 CSV</button>
+            <button id="btn-import-cards" type="button" class="btn btn-sm btn-primary">📤 批量导入 CSV/Excel/MD</button>
+            <input id="card-file-input" type="file" accept=".csv,.xlsx,.md" style="display:none;" />
+          </div>
+        </div>
+        <div class="form-grid" style="margin-top:12px;grid-template-columns:repeat(4,1fr);">
+          <div class="field"><label for="pc-asin">ASIN *</label><input id="pc-asin" type="text" placeholder="如 B09X8899AA" /></div>
+          <div class="field"><label for="pc-sku">SKU</label><input id="pc-sku" type="text" placeholder="如 EARBUD-PRO-BLK" /></div>
+          <div class="field"><label for="pc-brand">品牌名</label><input id="pc-brand" type="text" placeholder="如 SoundWave" /></div>
+          <div class="field"><label for="pc-currency">币种</label><select id="pc-currency"><option value="USD">USD ($)</option><option value="EUR">EUR (€)</option><option value="JPY">JPY (￥)</option></select></div>
+          <div class="field"><label for="pc-price">售价</label><input id="pc-price" type="text" placeholder="如 39.99" /></div>
+          <div class="field"><label for="pc-target-acos">目标 ACOS (%)</label><input id="pc-target-acos" type="text" value="25.00" /></div>
+          <div class="field"><label for="pc-lifecycle">生命周期</label><select id="pc-lifecycle"><option value="mature">成熟期 (mature)</option><option value="launch">新品期 (launch)</option><option value="clearance">清仓期 (clearance)</option></select></div>
+          <div class="field"><label for="pc-neg-level">默认否定层级</label><select id="pc-neg-level"><option value="auto">自动判定 (auto)</option><option value="ad_group">广告组级 (ad_group)</option><option value="campaign">广告活动级 (campaign)</option></select></div>
+          <div class="field"><label for="pc-campaigns">关联广告活动（逗号分隔）</label><input id="pc-campaigns" type="text" placeholder="CMP-US-SP-AUTO,CMP-US-SP-BROAD" /></div>
+          <div class="field"><label for="pc-own-terms">自有品牌词（逗号分隔，严禁误否）</label><input id="pc-own-terms" type="text" placeholder="soundwave,sound wave" /></div>
+          <div class="field"><label for="pc-features">核心卖点（逗号分隔）</label><input id="pc-features" type="text" placeholder="无线蓝牙,ANC降噪,Type-C" /></div>
+          <div class="field"><label for="pc-exclusions">不兼容排除项（逗号分隔）</label><input id="pc-exclusions" type="text" placeholder="3.5mm有线,iPad键盘" /></div>
+        </div>
+        <div style="margin-top:10px;display:flex;justify-content:flex-end;">
+          <button id="btn-save-card" type="button" class="btn btn-primary btn-sm">💾 保存 / 更新属性卡</button>
+        </div>
+        <div class="table-wrap" style="margin-top:12px;">
+          <table>
+            <thead><tr><th>ASIN / SKU</th><th>品牌与自有词</th><th>售价 / 目标ACOS / 阶段</th><th>关联广告活动</th><th>卖点与排除项</th><th>来源</th><th>操作</th></tr></thead>
+            <tbody id="st-cards-tbody"><tr><td colspan="7" class="empty-state">加载中...</td></tr></tbody>
+          </table>
+        </div>
+      </section>
+
       <section id="st-diag" class="card st-panel">
         <div class="toolbar">
           <div><div style="font-weight:700;font-size:15px;">🩺 系统连接、知识库与安全护栏自检（脱敏状态）</div><div style="font-size:12px;color:var(--text-secondary);">实时核查 ERP、主备大模型、Dify 知识库与飞书通道配置状态，绝不展示密钥原文</div></div>
@@ -416,7 +478,7 @@
         <div class="toolbar" style="margin-bottom:0;">
           <div>
             <h2 style="font-size:16px;margin:0;">📊 企业级 PPC 巡检复盘中心</h2>
-            <div style="font-size:12px;color:var(--text-secondary);">按币种隔离核算止损 · 追踪 AI 采纳率、执行闭环率、Bulk 批次与团队人效</div>
+            <div style="font-size:12px;color:var(--text-secondary);">按币种隔离核算止损 · 追踪 AI 采纳率、Bulk 批次与团队人效</div>
           </div>
           <div class="action-row">
             <select id="rv-days" style="height:32px;font-size:12px;">
@@ -431,32 +493,17 @@
               <option value="DE">德国站 DE</option>
               <option value="JP">日本站 JP</option>
             </select>
-            <button id="btn-copy-review-md" class="btn btn-sm">📋 复制周报摘要</button>
             <button id="btn-export-review-csv" class="btn btn-sm">📥 导出复盘 CSV</button>
             <button id="btn-refresh-roi" class="btn btn-sm btn-primary">🔄 刷新看板</button>
           </div>
         </div>
       </section>
 
-      <section class="kpi-grid-6">
+      <section class="kpi-grid">
         <div class="kpi-card"><div class="kpi-label">窗口止损拦截金额（按币种隔离）</div><div class="kpi-value" id="rv-saved-win" style="color:var(--success);font-size:17px;">--</div><div class="kpi-meta" id="rv-saved-sub">区分模拟批准与实执行</div></div>
         <div class="kpi-card"><div class="kpi-label">AI 建议采纳率 / 驳回率</div><div class="kpi-value" id="rv-adoption" style="color:var(--primary);font-size:20px;">--</div><div class="kpi-meta" id="rv-adoption-sub">批准 ÷ (批准 + 驳回)</div></div>
-        <div class="kpi-card"><div class="kpi-label">执行闭环率（实执行 + 已导 Bulk）</div><div class="kpi-value" id="rv-closure" style="font-size:20px;">--</div><div class="kpi-meta" id="rv-closure-sub">待落地批准词数</div></div>
         <div class="kpi-card"><div class="kpi-label">7 天预估拦截无效花费</div><div class="kpi-value" id="roi-saved-7d" style="color:var(--success);font-size:16px;">--</div><div class="kpi-meta">按币种展示</div></div>
         <div class="kpi-card"><div class="kpi-label">14 天预估拦截无效花费</div><div class="kpi-value" id="roi-saved-14d" style="color:var(--success);font-size:16px;">--</div><div class="kpi-meta">剔除已撤销记录</div></div>
-        <div class="kpi-card"><div class="kpi-label">累计审批 / 驳回与撤销</div><div class="kpi-value" id="roi-counts" style="font-size:15px;">--</div><div class="kpi-meta">驳回 / 已撤销：<strong id="roi-reject-rb">--</strong></div></div>
-      </section>
-
-      <section class="review-charts">
-        <div class="card" style="margin-bottom:0;">
-          <div style="font-weight:700;font-size:14px;margin-bottom:4px;">📈 每日审批与拦截趋势</div>
-          <div style="font-size:11px;color:var(--text-muted);">蓝色=确认执行/草稿 · 红色=驳回保护（悬停柱条查看当日详情）</div>
-          <div id="rv-trend-bars" class="trend-bars"></div>
-        </div>
-        <div class="card" style="margin-bottom:0;">
-          <div style="font-weight:700;font-size:14px;margin-bottom:10px;">🎯 动作构成与执行闭环</div>
-          <div id="rv-action-bars"></div>
-        </div>
       </section>
 
       <section class="card" style="margin-top:16px;">
@@ -532,7 +579,8 @@
   </section>
 
   <script>
-    const state = { report: null, activeTab: "neg", selectedFile: null, handledItems: {}, approvedNgramDrafts: {}, wlItems: [], wlPage: 1, logsItems: [], logsPage: 1 };
+    const state = { report: null, activeTab: "neg", tablePage: 1, selectedFile: null, handledItems: {}, approvedNgramDrafts: {}, wlItems: [], wlPage: 1, logsItems: [], logsPage: 1 };
+    const ITEMS_PAGE_SIZE = 10;
     const WL_PAGE_SIZE = 6;
     const LOGS_PAGE_SIZE = 10;
     const API = "/api/v1/ad-neg-keywords";
@@ -708,6 +756,28 @@
       renderPager($("logs-pagination"), items.length, state.logsPage, LOGS_PAGE_SIZE);
     }
 
+    async function loadEscalations() {
+      try {
+        const res = await apiJson("/enterprise/escalations?limit=50");
+        const items = res.items || [];
+        if ($("esc-pending-count")) $("esc-pending-count").textContent = String(res.pending_count ?? 0);
+        const actLbl = { approve: "确认否词", approve_bid_down: "确认降价", approve_harvest: "确认提词" };
+        $("escalations-tbody").innerHTML = !items.length
+          ? '<tr><td colspan="7" class="empty-state">暂无待主管审批的转交工单</td></tr>'
+          : items.map((it) => {
+              const stTag = it.status === "pending"
+                ? `<span class="tag tag-orange">待 ${esc(it.assigned_manager_name || "主管")} 审批</span>`
+                : (it.status === "approved"
+                  ? `<span class="tag tag-green">✅ ${esc(it.reviewer_name || "主管")} 已批准</span>`
+                  : `<span class="tag tag-red">❌ ${esc(it.reviewer_name || "主管")} 已驳回</span>`);
+              const ops = it.status === "pending"
+                ? `<div class="action-row"><button class="btn btn-sm btn-approve" data-esc-act="approve" data-esc-id="${it.id}">✅ 主管批准</button><button class="btn btn-sm btn-reject" data-esc-act="reject" data-esc-id="${it.id}">❌ 主管驳回</button></div>`
+                : `<span class="term-meta">${esc(it.review_note || "已完成")}</span>`;
+              return `<tr><td>#${it.id}</td><td>${esc((it.created_at || "").replace("T", " ").slice(0, 19))}<div class="term-meta">${esc(it.requester_name)} (${esc(it.requester_role)})</div></td><td>${esc(it.site)} · ${esc(it.store_id)}</td><td><span class="tag tag-blue">${esc(actLbl[it.action] || it.action)}</span> <strong>${esc(it.search_term)}</strong><div class="term-meta">${esc(it.asin || "-")} · ${esc(it.campaign_id || "-")}</div></td><td>${esc(it.blocked_reason)}</td><td>${stTag}</td><td>${ops}</td></tr>`;
+            }).join("");
+      } catch {}
+    }
+
     async function loadRecentLogs() {
       try {
         const data = await apiJson("/decisions/recent?limit=100");
@@ -731,8 +801,6 @@
         const fmtCur = (k) => !byCur.length ? zeroFallback : byCur.map((c) => `<div>${esc(c[`total_${k}`])} ${esc(c.currency)} <span style="font-size:11px;color:var(--text-secondary);">(模拟 ${esc(c[`simulated_approved_${k}`])} / 实执行 ${esc(c[`live_executed_${k}`])})</span></div>`).join("");
         $("roi-saved-7d").innerHTML = fmtCur("7d");
         $("roi-saved-14d").innerHTML = fmtCur("14d");
-        $("roi-counts").textContent = `${roi.approved_count ?? 0} / 模拟 ${roi.simulated_approved_count ?? 0} · 实执行 ${roi.live_executed_count ?? 0}`;
-        $("roi-reject-rb").textContent = `${roi.rejected_count} / ${roi.rolled_back_count}`;
 
         const s = rv.summary || {};
         const rvCurs = Object.values(rv.by_currency || {});
@@ -740,21 +808,6 @@
         $("rv-saved-sub").textContent = `近 ${rv.window_days} 天 · 失败 ${s.failed_execution_count || 0} 条`;
         $("rv-adoption").textContent = `${s.ai_adoption_rate_pct || "0.00"}%`;
         $("rv-adoption-sub").textContent = `驳回率 ${s.reject_rate_pct || "0.00"}% · 回滚率 ${s.rollback_rate_pct || "0.00"}%`;
-        $("rv-closure").textContent = `${s.closure_rate_pct || "0.00"}%`;
-        $("rv-closure-sub").textContent = `实执行 ${s.live_executed_count || 0} · 已导Bulk ${s.exported_approved_count || 0} · 待落地 ${s.pending_landing_count || 0}`;
-
-        const trend = (rv.daily_trend || []).slice(-14);
-        const maxDay = Math.max(1, ...trend.map((d) => (d.approved || 0) + (d.rejected || 0)));
-        $("rv-trend-bars").innerHTML = trend.map((d) => {
-          const appH = Math.round(((d.approved || 0) / maxDay) * 92);
-          const rejH = Math.round(((d.rejected || 0) / maxDay) * 92);
-          const savedTxt = Object.entries(d.saved_by_currency || {}).map(([k, v]) => `${v} ${k}`).join(", ") || "0";
-          const tip = `${d.date}: 批准 ${d.approved} / 驳回 ${d.rejected} / 回滚 ${d.rolled_back} / 止损 ${savedTxt}`;
-          return `<div class="trend-col" title="${esc(tip)}"><div class="trend-bar-wrap">${rejH ? `<div class="trend-bar-rej" style="height:${rejH}px"></div>` : ""}${appH ? `<div class="trend-bar-app" style="height:${appH}px"></div>` : ""}</div><div class="trend-lbl">${esc((d.date || "").slice(5))}</div></div>`;
-        }).join("");
-
-        const acts = rv.action_breakdown || [];
-        $("rv-action-bars").innerHTML = acts.map((a) => `<div class="progress-row"><span style="width:76px;">${esc(a.label)}</span><div class="progress-track"><div class="progress-fill" style="width:${Math.min(100, Number(a.pct || 0))}%"></div></div><span style="width:72px;text-align:right;">${a.count} (${a.pct}%)</span></div>`).join("");
 
         const ss = rv.by_site_store || [];
         $("rv-sites-tbody").innerHTML = !ss.length
@@ -790,6 +843,23 @@
           : bcs.map((bc) => `<tr><td>#${bc.id}</td><td>${esc((bc.created_at || "").replace("T", " ").slice(0, 19))}</td><td>${esc(bc.site)}</td><td><strong>${esc(bc.search_term)}</strong></td><td>${esc(bc.ai_decision)}</td><td>${esc(bc.operator_reason)}</td><td>${bc.exported ? '<span class="tag tag-green">已回流</span>' : '<span class="tag tag-grey">待回流</span>'}</td></tr>`).join("");
       } catch (err) {
         if ($("st-bc-tbody")) $("st-bc-tbody").innerHTML = `<tr><td colspan="7" class="empty-state">${esc(err.message || "加载 Bad Case 失败")}</td></tr>`;
+      }
+    }
+
+    let productCardsCache = [];
+    async function loadProductCards() {
+      try {
+        const res = await apiJson("/enterprise/product-cards");
+        productCardsCache = res.items || [];
+        $("st-cards-tbody").innerHTML = !productCardsCache.length
+          ? '<tr><td colspan="7" class="empty-state">暂无商品属性卡，请下载模板批量导入或上方新增</td></tr>'
+          : productCardsCache.map((c, idx) => {
+              const srcTag = c.source === "db" ? '<span class="tag tag-green">在线维护</span>' : '<span class="tag tag-grey">默认示例</span>';
+              const delBtn = c.source === "db" ? `<button class="btn btn-sm btn-reject" data-pc-del="${esc(c.asin)}">删除</button>` : "";
+              return `<tr><td><strong>${esc(c.asin)}</strong><div class="term-meta">${esc(c.sku || "-")}</div></td><td><div>${esc(c.brand || "-")}</div><div class="term-meta">${esc((c.own_brand_terms || []).join(", ") || "-")}</div></td><td>${esc(c.selling_price || "-")} ${esc(c.currency)} · ${esc(c.target_acos_pct)}%<div class="term-meta">${esc(c.lifecycle_stage)} / ${esc(c.default_negative_level)}</div></td><td><div class="term-meta">${esc((c.campaigns || []).join(", ") || "-")}</div></td><td><div>✅ ${esc((c.core_features || []).slice(0, 3).join(", ") || "-")}</div><div class="term-meta">⛔ ${esc((c.exclusions || []).slice(0, 3).join(", ") || "-")}</div></td><td>${srcTag}</td><td><div class="action-row"><button class="btn btn-sm" data-pc-edit="${idx}">编辑</button>${delBtn}</div></td></tr>`;
+            }).join("");
+      } catch (err) {
+        if ($("st-cards-tbody")) $("st-cards-tbody").innerHTML = `<tr><td colspan="7" class="empty-state">${esc(err.message || "加载商品属性卡失败")}</td></tr>`;
       }
     }
 
@@ -890,28 +960,65 @@
       $("btn-push-feishu").disabled = false;
     }
 
+    function getHandledState(itemId, obj) {
+      if (state.handledItems[itemId]) return state.handledItems[itemId];
+      if (obj && obj.prior_action) {
+        return { action: obj.prior_action, handled_at: obj.prior_handled_at || "", fromHistory: true };
+      }
+      return null;
+    }
+
+    function handledBadgeHtml(h, isNgram = false) {
+      if (h.action === "escalated") {
+        const ts = h.handled_at ? ` · ${esc(h.handled_at)}` : "";
+        return `<span class="tag tag-orange">📨 已转交主管（${esc(h.manager || "广告主管")} #${esc(h.escalation_id || "")}）${ts}</span>`;
+      }
+      const map = {
+        approve: isNgram ? "✅ 已处理（词组否定）" : "✅ 已处理（确认否词）",
+        approve_bid_down: "✅ 已处理（确认降价）",
+        approve_harvest: "✅ 已处理（确认提词）",
+        reject: "❌ 已驳回并保护",
+        skip: "⏭ 已跳过",
+      };
+      const label = map[h.action] || "✅ 已处理";
+      const cls = h.fromHistory ? "tag-grey" : (h.action === "reject" ? "tag-red" : (h.action === "skip" ? "tag-grey" : "tag-green"));
+      const ts = h.handled_at ? ` · ${esc(h.handled_at)}` : "";
+      return `<span class="tag ${cls}">${label}${ts}</span>`;
+    }
+
     function renderTable() {
       const isNg = state.activeTab === "ngram";
       $("decision-table-wrap").style.display = isNg ? "none" : "block";
       $("ngram-table-wrap").style.display = isNg ? "block" : "none";
       if (isNg) {
+        $("decision-pagination").style.display = "none";
         const q = ($("search-filter").value || "").trim().toLowerCase();
         const allNgs = (state.report && state.report.ngram_findings) || [];
         const indexedNgs = allNgs
-          .map((g, idx) => ({ g, itemId: `ngram_${String(idx + 1).padStart(2, "0")}` }))
+          .map((g, idx) => ({ g, idx, itemId: `ngram_${String(idx + 1).padStart(2, "0")}` }))
           .filter(({ g }) => !q || [g.ngram, ...(g.sample_terms || []), ...(g.campaigns || []), ...(g.asins || [])].some((v) => (v || "").toLowerCase().includes(q)));
-        $("ngram-tbody").innerHTML = !indexedNgs.length
+        indexedNgs.sort((a, b) => {
+          const ha = getHandledState(a.itemId, a.g) ? 1 : 0;
+          const hb = getHandledState(b.itemId, b.g) ? 1 : 0;
+          return ha !== hb ? ha - hb : a.idx - b.idx;
+        });
+        const totalNgs = indexedNgs.length;
+        const totalNgPages = Math.max(1, Math.ceil(totalNgs / ITEMS_PAGE_SIZE));
+        state.tablePage = Math.min(Math.max(1, state.tablePage), totalNgPages);
+        const ngStart = (state.tablePage - 1) * ITEMS_PAGE_SIZE;
+        const pageNgs = indexedNgs.slice(ngStart, ngStart + ITEMS_PAGE_SIZE);
+        $("ngram-tbody").innerHTML = !pageNgs.length
           ? '<tr><td colspan="7" class="empty-state">暂无跨多词的烧钱词根预警（单条高点击零单词请在「建议否词」中处理）</td></tr>'
-          : indexedNgs.map(({ g, itemId }) => {
+          : pageNgs.map(({ g, itemId }) => {
               const cmps = g.campaigns || [];
               const asins = g.asins || [];
               const cmpSummary = cmps.length ? `${cmps.slice(0, 2).map(esc).join("、")}${cmps.length > 2 ? ` 等${cmps.length}个` : ""}` : "未绑定活动";
               const asinSummary = asins.length ? ` · ${asins.slice(0, 2).map(esc).join(",")}` : "";
               const hasOrders = Number(g.total_orders || 0) > 0 || g.waste_type === "high_acos";
-              const h = state.handledItems[itemId];
+              const h = getHandledState(itemId, g);
               let opHtml = "";
               if (h) {
-                opHtml = `<span class="tag ${h.action==="reject"?"tag-red":(h.action==="skip"?"tag-grey":"tag-green")}">${h.action==="reject"?"已驳回并保护":(h.action==="skip"?"⏭ 已跳过":"✅ 已确认词组否定（已入草稿）")} · ${esc(h.handled_at)}</span>`;
+                opHtml = handledBadgeHtml(h, true);
               } else {
                 const cmpStr = cmps.join(",");
                 const asinStr = asins.join(",");
@@ -922,17 +1029,20 @@
               }
               const cntCell = hasOrders ? `${g.term_count} 个词（${g.total_orders || 0} 单 · ACOS ${esc(g.acos_pct ?? "-")}%）` : `${g.zero_order_term_count} 个`;
               const typeBadge = hasOrders ? `<span class="tag tag-orange">高ACOS有单词根</span> ` : "";
-              return `<tr><td><strong>${esc(g.ngram)}</strong></td><td><div>${typeBadge}<span class="tag tag-grey">${g.n}-gram</span></div><div class="term-meta">${cmpSummary}${asinSummary}</div></td><td>${cntCell}</td><td>${g.total_clicks}</td><td><strong>${esc(g.total_spend)} ${esc(g.currency)}</strong></td><td>${(g.sample_terms||[]).map(esc).join("<br>")}</td><td>${opHtml}</td></tr>`;
+              return `<tr class="${h ? "row-handled" : ""}"><td><strong>${esc(g.ngram)}</strong></td><td><div>${typeBadge}<span class="tag tag-grey">${g.n}-gram</span></div><div class="term-meta">${cmpSummary}${asinSummary}</div></td><td>${cntCell}</td><td>${g.total_clicks}</td><td><strong>${esc(g.total_spend)} ${esc(g.currency)}</strong></td><td>${(g.sample_terms||[]).map(esc).join("<br>")}</td><td>${opHtml}</td></tr>`;
             }).join("");
+        renderPager($("ngram-pagination"), totalNgs, state.tablePage, ITEMS_PAGE_SIZE);
         return;
       }
+      $("ngram-pagination").style.display = "none";
       const tbody = $("decision-tbody");
-      if (!state.report) { tbody.innerHTML = '<tr><td colspan="6" class="empty-state">请先点击「开始巡检」获取分析结果。</td></tr>'; return; }
+      if (!state.report) {
+        $("decision-pagination").style.display = "none";
+        tbody.innerHTML = '<tr><td colspan="6" class="empty-state">请先点击「开始巡检」获取分析结果。</td></tr>';
+        return;
+      }
       const q = ($("search-filter").value || "").trim().toLowerCase();
       const tabMatch = { neg:(d)=>d.decision==="精准否定"||d.decision==="词组否定", bid:(d)=>d.decision==="降价观察", harv:(d)=>d.decision==="提词拓词", hold:(d)=>d.decision==="暂不处理", all:()=>true }[state.activeTab] || (()=>true);
-      const rows = (state.report.decisions || []).filter(tabMatch).filter((d) => !q || [d.customer_search_term, d.search_term_zh_translation, d.asin, d.reason].some((v) => (v||"").toLowerCase().includes(q)));
-      if (!rows.length) { tbody.innerHTML = '<tr><td colspan="6" class="empty-state">当前分类下暂无符合条件的搜索词。</td></tr>'; return; }
-
       const cnts = { neg:0, bid:0, harv:0 }, idMap = {};
       (state.report.decisions || []).forEach((d) => {
         const k = `${d.campaign_name}::${d.customer_search_term}`;
@@ -940,16 +1050,36 @@
         else if (d.decision==="降价观察") idMap[k] = `bid_${String(++cnts.bid).padStart(2,"0")}`;
         else if (d.decision==="提词拓词") idMap[k] = `harv_${String(++cnts.harv).padStart(2,"0")}`;
       });
+
+      const filteredRows = (state.report.decisions || [])
+        .filter(tabMatch)
+        .filter((d) => !q || [d.customer_search_term, d.search_term_zh_translation, d.asin, d.reason].some((v) => (v||"").toLowerCase().includes(q)))
+        .map((d, idx) => ({ d, idx, itemId: idMap[`${d.campaign_name}::${d.customer_search_term}`] || `row_${idx + 1}` }));
+      if (!filteredRows.length) {
+        $("decision-pagination").style.display = "none";
+        tbody.innerHTML = '<tr><td colspan="6" class="empty-state">当前分类下暂无符合条件的搜索词。</td></tr>';
+        return;
+      }
+
+      filteredRows.sort((a, b) => {
+        const ha = getHandledState(a.itemId, a.d) ? 1 : 0;
+        const hb = getHandledState(b.itemId, b.d) ? 1 : 0;
+        return ha !== hb ? ha - hb : a.idx - b.idx;
+      });
+      const totalRows = filteredRows.length;
+      const totalPages = Math.max(1, Math.ceil(totalRows / ITEMS_PAGE_SIZE));
+      state.tablePage = Math.min(Math.max(1, state.tablePage), totalPages);
+      const start = (state.tablePage - 1) * ITEMS_PAGE_SIZE;
+      const pageRows = filteredRows.slice(start, start + ITEMS_PAGE_SIZE);
       const tagCls = { "精准否定":"tag-red", "词组否定":"tag-red", "降价观察":"tag-orange", "提词拓词":"tag-green" };
 
-      tbody.innerHTML = rows.map((d, i) => {
-        const itemId = idMap[`${d.campaign_name}::${d.customer_search_term}`] || `row_${i+1}`;
+      tbody.innerHTML = pageRows.map(({ d, itemId }) => {
         const isNeg = d.decision==="精准否定"||d.decision==="词组否定", isBid = d.decision==="降价观察", isHarv = d.decision==="提词拓词";
+        const h = getHandledState(itemId, d);
         let opHtml = `<span style="color:var(--text-muted);font-size:12px;">${esc(d.suggested_action||"无需审批")}</span>`;
         if (isNeg || isBid || isHarv) {
-          const h = state.handledItems[itemId];
           if (h) {
-            opHtml = `<span class="tag ${h.action==="reject"?"tag-red":(h.action==="skip"?"tag-grey":"tag-green")}">${h.action==="reject"?"已驳回并保护":(h.action==="skip"?"⏭ 已跳过":"✅ 已确认（草稿）")} · ${esc(h.handled_at)}</span>`;
+            opHtml = handledBadgeHtml(h, false);
           } else {
             const act = isNeg ? "approve" : (isBid ? "approve_bid_down" : "approve_harvest");
             const lbl = isNeg ? "✅ 确认否词" : (isBid ? "✅ 确认降价" : "✅ 确认提词");
@@ -958,32 +1088,34 @@
             opHtml = `<div class="action-row"><button class="btn btn-sm btn-approve" data-act="${act}" ${attrs}>${lbl}</button><button class="btn btn-sm btn-reject" data-act="reject" ${attrs}>驳回并保护</button><button class="btn btn-sm" data-act="skip" ${attrs}>⏭ 跳过</button></div>`;
           }
         }
-        return `<tr>
+        return `<tr class="${h ? "row-handled" : ""}">
           <td><div class="term-main">${esc(d.customer_search_term)}</div>${d.search_term_zh_translation?`<div class="term-zh">直译：${esc(d.search_term_zh_translation)}</div>`:""}${d.attribution_trap_warning?'<div><span class="tag tag-blue">🛡️ 近72h归因保护</span></div>':""}${d.inventory_warning?`<div><span class="tag tag-orange">⚠️ ${esc(d.inventory_warning)}</span></div>`:""}</td>
           <td><div><strong>${esc(d.asin||"-")}</strong></div><div class="term-meta">${esc(d.campaign_name)}</div></td>
           <td><div>花费 <strong>${esc(d.spend)} ${esc(d.currency)}</strong></div><div class="term-meta">点击 ${d.clicks} · 订单 ${d.orders_7d} · ACOS ${d.acos_pct!=null?`${d.acos_pct}%`:"0单"}</div>${d.current_bid?`<div class="term-meta">当前出价 ${d.current_bid} → 建议 ${d.proposed_bid||"-"}</div>`:""}</td>
           <td><span class="tag ${tagCls[d.decision]||"tag-grey"}">${esc(d.decision)}</span></td>
           <td>${esc(d.reason)}</td><td>${opHtml}</td></tr>`;
       }).join("");
+      renderPager($("decision-pagination"), totalRows, state.tablePage, ITEMS_PAGE_SIZE);
     }
 
     async function runInspection(pushFeishu = false) {
-      const site = $("site-select").value, storeId = currentStore(), source = $("source-select").value, useLlm = $("use-llm-checkbox").checked;
+      const site = $("site-select").value, storeId = currentStore(), source = $("source-select").value, lookbackDays = Number($("lookback-days-select")?.value || 14), useLlm = $("use-llm-checkbox").checked;
       const btn = $("btn-run");
       btn.disabled = true; btn.textContent = "⏳ 正在巡检分析...";
       try {
         if (source === "upload") {
           if (!state.selectedFile) { showToast("请先选择或拖拽搜索词报表文件", "warning"); return; }
           const fd = new FormData();
-          fd.append("file", state.selectedFile); fd.append("site", site); fd.append("store_id", storeId); fd.append("use_llm", String(useLlm));
+          fd.append("file", state.selectedFile); fd.append("site", site); fd.append("store_id", storeId); fd.append("lookback_days", String(lookbackDays)); fd.append("use_llm", String(useLlm));
           fd.append("push_feishu", String(pushFeishu)); fd.append("dry_run", pushFeishu ? "false" : "true");
           state.report = await apiJson("/inspect/upload", { method: "POST", body: fd });
         } else {
           state.report = await apiJson("/inspect/erp", {
             method: "POST", headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ site, store_id: storeId, erp_mode: source, use_llm: useLlm, push_feishu: pushFeishu, dry_run: !pushFeishu }),
+            body: JSON.stringify({ site, store_id: storeId, erp_mode: source, lookback_days: lookbackDays, use_llm: useLlm, push_feishu: pushFeishu, dry_run: !pushFeishu }),
           });
         }
+        state.tablePage = 1;
         state.handledItems = {};
         state.approvedNgramDrafts = {};
         renderSummary(); renderTable();
@@ -1010,9 +1142,20 @@
             inventory_warning: d.inv || "", old_bid: d.oldBid || "", new_bid: d.newBid || "",
             reason_note: reasonNote,
             currency: d.cur, site: state.report?.summary?.site || $("site-select").value,
-            store_id: state.report?.summary?.store_id || "default", operator_name: currentOp(), operator_role: currentRole(), dry_run: true,
+            store_id: state.report?.summary?.store_id || "default", operator_name: currentOp(), operator_role: currentRole(), dry_run: true, auto_escalate: true,
           }),
         });
+        if (data.escalated) {
+          state.handledItems[d.item] = {
+            action: "escalated",
+            handled_at: data.handled_at,
+            manager: data.assigned_manager,
+            escalation_id: data.escalation_id,
+          };
+          renderTable(); loadEscalations();
+          showToast(data.toast_content, "warning");
+          return;
+        }
         state.handledItems[d.item] = { action: d.act, handled_at: data.handled_at };
         if (isNg && d.act === "approve") {
           const cmps = (d.cmp || "").split(",").map((s) => s.trim()).filter(Boolean);
@@ -1046,6 +1189,20 @@
       if (btn) await handleApprovalAction(btn);
     });
 
+    $("btn-refresh-escalations").addEventListener("click", loadEscalations);
+    $("escalations-tbody").addEventListener("click", async (e) => {
+      const btn = e.target.closest("button[data-esc-act]");
+      if (!btn) return;
+      try {
+        const res = await apiJson(`/enterprise/escalations/${btn.dataset.escId}/review`, {
+          method: "POST", headers: { "Content-Type": "application/json", "X-Operator-Role": currentRole() },
+          body: JSON.stringify({ decision: btn.dataset.escAct }),
+        });
+        showToast(res.message || "主管审批完成", "success");
+        loadEscalations(); loadRecentLogs();
+      } catch (err) { showToast(err.message || "仅广告组长/管理员可审批", "error"); }
+    });
+
     $("logs-tbody").addEventListener("click", async (e) => {
       const btn = e.target.closest("button[data-rb]");
       if (!btn) return;
@@ -1055,9 +1212,16 @@
         const curCardId = state.report?.summary?.card_id || "";
         const rbItem = btn.dataset.rbItem || "";
         const rbCard = btn.dataset.rbCard || "";
-        if (!res.preview_only && res.rolled_back !== false && rbItem && rbCard && rbCard === curCardId) {
-          delete state.handledItems[rbItem];
-          delete state.approvedNgramDrafts[rbItem];
+        const rbId = Number(btn.dataset.rb);
+        if (!res.preview_only && res.rolled_back !== false) {
+          if (rbItem && rbCard && rbCard === curCardId) {
+            delete state.handledItems[rbItem];
+            delete state.approvedNgramDrafts[rbItem];
+          }
+          if (state.report) {
+            (state.report.decisions || []).forEach((d) => { if (d.prior_decision_id === rbId) { d.prior_action = ""; d.prior_handled_at = ""; d.prior_decision_id = null; } });
+            (state.report.ngram_findings || []).forEach((g) => { if (g.prior_decision_id === rbId) { g.prior_action = ""; g.prior_handled_at = ""; g.prior_decision_id = null; } });
+          }
           updateExportButton();
           renderTable();
         }
@@ -1076,6 +1240,18 @@
       if (!btn || btn.disabled) return;
       state.wlPage = Number(btn.dataset.page) || 1;
       renderWhitelistPage();
+    });
+    $("decision-pagination").addEventListener("click", (e) => {
+      const btn = e.target.closest("button[data-page]");
+      if (!btn || btn.disabled) return;
+      state.tablePage = Number(btn.dataset.page) || 1;
+      renderTable();
+    });
+    $("ngram-pagination").addEventListener("click", (e) => {
+      const btn = e.target.closest("button[data-page]");
+      if (!btn || btn.disabled) return;
+      state.tablePage = Number(btn.dataset.page) || 1;
+      renderTable();
     });
     $("logs-pagination").addEventListener("click", (e) => {
       const btn = e.target.closest("button[data-page]");
@@ -1147,6 +1323,7 @@
       if (t.dataset.st === "st-routing") loadRoutingAndSso();
       if (t.dataset.st === "st-rbac") loadPermissions();
       if (t.dataset.st === "st-badcases") loadBadCases();
+      if (t.dataset.st === "st-cards") loadProductCards();
       if (t.dataset.st === "st-diag") loadSystemDiagnostics();
     });
 
@@ -1247,6 +1424,76 @@
 
     $("btn-refresh-diag").addEventListener("click", loadSystemDiagnostics);
 
+    const splitCsvInput = (v) => String(v || "").split(/[,，;；|\n]+/).map((s) => s.trim()).filter(Boolean);
+    $("btn-refresh-cards").addEventListener("click", loadProductCards);
+    $("btn-download-card-tpl").addEventListener("click", async () => {
+      try {
+        const hdrs = { "X-Operator-Role": currentRole() };
+        if (getSessionToken()) hdrs["X-Session-Token"] = getSessionToken();
+        const res = await fetch(`${API}/enterprise/product-cards/template`, { headers: hdrs });
+        if (!res.ok) throw new Error("下载属性卡模板失败");
+        const blobUrl = URL.createObjectURL(await res.blob());
+        const a = document.createElement("a");
+        a.href = blobUrl; a.download = "product_cards_template.csv"; a.click();
+        URL.revokeObjectURL(blobUrl);
+        showToast("已下载商品属性卡 CSV 模板", "success");
+      } catch (err) { showToast(err.message || "下载模板失败", "error"); }
+    });
+    $("btn-import-cards").addEventListener("click", () => $("card-file-input").click());
+    $("card-file-input").addEventListener("change", async (e) => {
+      const f = e.target.files?.[0];
+      if (!f) return;
+      try {
+        const fd = new FormData();
+        fd.append("file", f);
+        const res = await apiJson("/enterprise/product-cards/import", { method: "POST", body: fd });
+        showToast(`成功导入 ${res.imported_count} 条商品属性卡，下一次巡检立即生效！`, "success");
+        loadProductCards();
+      } catch (err) { showToast(err.message || "导入属性卡失败", "error"); }
+      finally { e.target.value = ""; }
+    });
+    $("btn-save-card").addEventListener("click", async () => {
+      const asin = $("pc-asin").value.trim().toUpperCase();
+      if (!asin) { showToast("请填写 ASIN", "warning"); return; }
+      try {
+        await apiJson("/enterprise/product-cards", {
+          method: "POST", headers: { "Content-Type": "application/json", "X-Operator-Role": currentRole() },
+          body: JSON.stringify({
+            asin, sku: $("pc-sku").value.trim(), brand: $("pc-brand").value.trim(),
+            currency: $("pc-currency").value, selling_price: $("pc-price").value.trim(),
+            target_acos_pct: $("pc-target-acos").value.trim() || "25.00",
+            lifecycle_stage: $("pc-lifecycle").value, default_negative_level: $("pc-neg-level").value,
+            campaigns: splitCsvInput($("pc-campaigns").value), own_brand_terms: splitCsvInput($("pc-own-terms").value),
+            core_features: splitCsvInput($("pc-features").value), exclusions: splitCsvInput($("pc-exclusions").value),
+          }),
+        });
+        showToast(`商品属性卡 ${asin} 已保存`, "success");
+        loadProductCards();
+      } catch (err) { showToast(err.message || "保存属性卡失败", "error"); }
+    });
+    $("st-cards-tbody").addEventListener("click", async (e) => {
+      const editBtn = e.target.closest("button[data-pc-edit]");
+      if (editBtn) {
+        const c = productCardsCache[Number(editBtn.dataset.pcEdit)];
+        if (!c) return;
+        $("pc-asin").value = c.asin || ""; $("pc-sku").value = c.sku || ""; $("pc-brand").value = c.brand || "";
+        $("pc-currency").value = c.currency || "USD"; $("pc-price").value = c.selling_price || "";
+        $("pc-target-acos").value = c.target_acos_pct || "25.00";
+        $("pc-lifecycle").value = c.lifecycle_stage || "mature"; $("pc-neg-level").value = c.default_negative_level || "auto";
+        $("pc-campaigns").value = (c.campaigns || []).join(", "); $("pc-own-terms").value = (c.own_brand_terms || []).join(", ");
+        $("pc-features").value = (c.core_features || []).join(", "); $("pc-exclusions").value = (c.exclusions || []).join(", ");
+        showToast(`已载入 ${c.asin} 到上方编辑栏`, "info");
+        return;
+      }
+      const delBtn = e.target.closest("button[data-pc-del]");
+      if (!delBtn) return;
+      try {
+        await apiJson(`/enterprise/product-cards/${encodeURIComponent(delBtn.dataset.pcDel)}`, { method: "DELETE" });
+        showToast(`已删除在线属性卡 ${delBtn.dataset.pcDel}`, "success");
+        loadProductCards();
+      } catch (err) { showToast(err.message || "删除属性卡失败", "error"); }
+    });
+
     $("btn-refresh-badcases").addEventListener("click", loadBadCases);
     $("btn-download-badcases").addEventListener("click", async () => {
       try {
@@ -1314,9 +1561,9 @@
       const t = e.target.closest("#tabs .tab");
       if (!t) return;
       document.querySelectorAll("#tabs .tab").forEach((el) => el.classList.remove("active"));
-      t.classList.add("active"); state.activeTab = t.dataset.tab; renderTable();
+      t.classList.add("active"); state.activeTab = t.dataset.tab; state.tablePage = 1; renderTable();
     });
-    $("search-filter").addEventListener("input", renderTable);
+    $("search-filter").addEventListener("input", () => { state.tablePage = 1; renderTable(); });
     $("btn-refresh-logs").addEventListener("click", loadRecentLogs);
     $("btn-refresh-roi").addEventListener("click", loadRoi);
     $("rv-days").addEventListener("change", loadRoi);
@@ -1327,19 +1574,6 @@
       document.querySelectorAll("#rv-tabs .tab, .rv-panel").forEach((el) => el.classList.remove("active"));
       t.classList.add("active");
       $(t.dataset.rv).classList.add("active");
-    });
-    $("btn-copy-review-md").addEventListener("click", async () => {
-      try {
-        const days = $("rv-days").value || "14", site = $("rv-site").value || "";
-        const url = `${API}/enterprise/review/export?format=md&days=${encodeURIComponent(days)}${site ? `&site=${encodeURIComponent(site)}` : ""}`;
-        const hdrs = { "X-Operator-Role": currentRole() };
-        if (getSessionToken()) hdrs["X-Session-Token"] = getSessionToken();
-        const res = await fetch(url, { headers: hdrs });
-        if (!res.ok) throw new Error("获取周报摘要失败");
-        const md = await res.text();
-        if (navigator.clipboard) await navigator.clipboard.writeText(md);
-        showToast("已复制企业级复盘周报摘要（Markdown）到剪贴板！", "success");
-      } catch (err) { showToast(err.message || "复制周报失败", "error"); }
     });
     $("btn-export-review-csv").addEventListener("click", async () => {
       try {
@@ -1419,7 +1653,7 @@
       const b = document.getElementById("theme-toggle-btn");
       if (b) b.textContent = t === "dark" ? "☀️ 切回白底" : "🌙 切换黑底";
     })();
-    handleFeishuSsoCallback().finally(() => { loadIdentityContext(); checkHealth(); loadStrategy(); loadRecentLogs(); });
+    handleFeishuSsoCallback().finally(() => { loadIdentityContext(); checkHealth(); loadStrategy(); loadEscalations(); loadRecentLogs(); });
   </script>
 </body>
 </html>

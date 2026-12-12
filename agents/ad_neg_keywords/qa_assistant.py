@@ -11,8 +11,9 @@ from openai import OpenAI
 
 from agents.ad_neg_keywords.models import PpcAssistantAskResponse
 from shared.config import WorkspaceSettings, get_settings
-from shared.dify_sync.client import DifySyncClient, strip_think_tags
+from shared.dify_sync.client import DifySyncClient
 from shared.domain_rules.guards import to_simplified_chinese
+from shared.llm import chat_with_fallback, is_valid_llm_key
 
 AGENT_DIR = Path(__file__).resolve().parent
 _KB_NAME = "跨境电商 PPC 广告运营知识库"
@@ -132,8 +133,7 @@ _SYSTEM_PROMPT = """你是跨境电商企业的「亚马逊 PPC 广告与运营�
 
 
 def _is_valid_key(key: str) -> bool:
-    k = key.strip()
-    return bool(k) and "replace" not in k and not k.startswith("#")
+    return is_valid_llm_key(key) and not key.strip().startswith("#") and "replace" not in key
 
 
 def _is_obvious_off_topic(question: str) -> bool:
@@ -274,53 +274,31 @@ def answer_ppc_question(
         }
     )
 
-    providers = [
-        (m, u, k, mdl)
-        for m, u, k, mdl in [
-            (
-                "primary_llm",
-                cfg.primary_llm_base_url,
-                cfg.primary_llm_api_key,
-                cfg.primary_llm_model,
-            ),
-            (
-                "fallback_llm",
-                cfg.fallback_llm_base_url,
-                cfg.fallback_llm_api_key,
-                cfg.fallback_llm_model,
-            ),
-        ]
-        if _is_valid_key(k)
-    ]
-
-    for mode_name, url, key, model in providers:
-        try:
-            client = OpenAI(base_url=url, api_key=key, timeout=30.0)
-            resp = client.chat.completions.create(
-                model=model,
-                messages=messages,  # type: ignore[arg-type]
-                temperature=0.2,
-                max_tokens=800,
-            )
-            raw_ans = strip_think_tags(resp.choices[0].message.content or "").strip()
-            if raw_ans.startswith("[OFF_TOPIC]"):
-                cleaned = raw_ans.removeprefix("[OFF_TOPIC]").strip() or _REFUSAL_TEXT
-                return PpcAssistantAskResponse(
-                    answer=to_simplified_chinese(cleaned),
-                    refused=True,
-                    knowledge_source="guardrail",
-                    llm_mode=mode_name,
-                    citations=[],
-                )
+    raw_ans, mode_name, _ = chat_with_fallback(
+        messages=messages,
+        temperature=0.2,
+        max_tokens=800,
+        timeout_seconds=30.0,
+        settings=cfg,
+        client_cls=OpenAI,
+    )
+    if raw_ans is not None:
+        if raw_ans.startswith("[OFF_TOPIC]"):
+            cleaned = raw_ans.removeprefix("[OFF_TOPIC]").strip() or _REFUSAL_TEXT
             return PpcAssistantAskResponse(
-                answer=to_simplified_chinese(raw_ans),
-                refused=False,
-                knowledge_source=kb_source,
+                answer=to_simplified_chinese(cleaned),
+                refused=True,
+                knowledge_source="guardrail",
                 llm_mode=mode_name,
-                citations=citations,
+                citations=[],
             )
-        except Exception:
-            continue
+        return PpcAssistantAskResponse(
+            answer=to_simplified_chinese(raw_ans),
+            refused=False,
+            knowledge_source=kb_source,
+            llm_mode=mode_name,
+            citations=citations,
+        )
 
     # 大模型不可用时降级返回命中的知识库摘要
     fallback_body = "\n".join(f"• {h['document_name']}：{h['content'][:140]}" for h in hits[:2])

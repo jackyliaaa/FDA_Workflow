@@ -11,6 +11,7 @@ from openai import OpenAI
 from shared.config import WorkspaceSettings, get_settings
 from shared.dify_sync.client import DifySyncClient, is_valid_dify_key, strip_think_tags
 from shared.domain_rules.guards import to_simplified_chinese
+from shared.llm import chat_with_fallback
 
 SCOPE_MESSAGE = (
     "我可以解释当前预警中的库存、销量、在途、预计缺货日和补货建议。"
@@ -176,39 +177,25 @@ def _call_llm_explanation(
         except Exception:
             pass
 
-    candidates = [
-        (
-            settings.primary_llm_base_url,
-            settings.primary_llm_api_key,
-            settings.primary_llm_model,
-            "主大模型",
-        ),
-        (
-            settings.fallback_llm_base_url,
-            settings.fallback_llm_api_key,
-            settings.fallback_llm_model,
-            "备大模型",
-        ),
-    ]
-    for base_url, api_key, model, label in candidates:
-        if not (api_key and base_url and model):
-            continue
-        try:
-            client = OpenAI(api_key=api_key, base_url=base_url, timeout=12.0)
-            resp = client.chat.completions.create(
-                model=model,
-                messages=[
-                    {"role": "system", "content": instructions},
-                    {"role": "user", "content": content},
-                ],
-                temperature=0.2,
-                max_tokens=500,
-            )
-            text = (resp.choices[0].message.content or "").strip()
-            if text:
-                return text, f"{label}解释 ({model})"
-        except Exception:
-            continue
+    text, mode_name, _ = chat_with_fallback(
+        messages=[
+            {"role": "system", "content": instructions},
+            {"role": "user", "content": content},
+        ],
+        temperature=0.2,
+        max_tokens=500,
+        timeout_seconds=12.0,
+        settings=settings,
+        client_cls=OpenAI,
+    )
+    if text:
+        lbl = "主大模型" if mode_name == "primary_llm" else "备大模型"
+        mdl = (
+            settings.primary_llm_model
+            if mode_name == "primary_llm"
+            else settings.fallback_llm_model
+        )
+        return text, f"{lbl}解释 ({mdl})"
     return None
 
 

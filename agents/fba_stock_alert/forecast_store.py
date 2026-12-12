@@ -18,6 +18,18 @@ def _utc_now_iso() -> str:
     return datetime.now(UTC).isoformat(timespec="seconds")
 
 
+def _exec(sql: str, params: tuple[Any, ...] | list[Any] = (), *, fetch: str = "none") -> Any:
+    with closing(connect()) as conn, conn:
+        cur = conn.execute(sql, params)
+        if fetch == "one":
+            return cur.fetchone()
+        if fetch == "all":
+            return cur.fetchall()
+        if fetch == "lastrowid":
+            return int(cur.lastrowid or 0)
+        return None
+
+
 def connect() -> sqlite3.Connection:
     DATABASE.parent.mkdir(parents=True, exist_ok=True)
     conn = sqlite3.connect(DATABASE, timeout=30)
@@ -97,27 +109,24 @@ def connect() -> sqlite3.Connection:
 
 
 def list_runs(owner: str) -> list[dict[str, Any]]:
-    with closing(connect()) as conn:
-        rows = conn.execute(
-            """
-            SELECT id, account, store, timezone, snapshot, version, captured_at, source
-            FROM forecasts
-            WHERE owner=?
-            ORDER BY snapshot DESC, id DESC
-            """,
-            (owner,),
-        )
-        return [dict(row) for row in rows]
+    rows = _exec(
+        "SELECT id, account, store, timezone, snapshot, version, captured_at, source "
+        "FROM forecasts WHERE owner=? ORDER BY snapshot DESC, id DESC",
+        (owner,),
+        fetch="all",
+    )
+    return [dict(row) for row in rows]
 
 
 def get_run(owner: str, run_id: int) -> dict[str, Any] | None:
-    with closing(connect()) as conn:
-        row = conn.execute(
-            "SELECT id, version, result FROM forecasts WHERE owner=? AND id=?", (owner, run_id)
-        ).fetchone()
-        if row:
-            return {**json.loads(row["result"]), "id": row["id"], "version": row["version"]}
+    row = _exec(
+        "SELECT id, version, result FROM forecasts WHERE owner=? AND id=?",
+        (owner, run_id),
+        fetch="one",
+    )
+    if not row:
         return None
+    return {**json.loads(row["result"]), "id": row["id"], "version": row["version"]}
 
 
 def as_of_run(
@@ -273,16 +282,12 @@ def create_action(
 
 
 def list_actions(owner: str, limit: int = 100) -> list[dict[str, Any]]:
-    with closing(connect()) as conn:
-        rows = conn.execute(
-            """
-            SELECT * FROM replenishment_actions
-            WHERE owner=?
-            ORDER BY id DESC LIMIT ?
-            """,
-            (owner, max(1, min(500, limit))),
-        )
-        return [dict(r) for r in rows]
+    rows = _exec(
+        "SELECT * FROM replenishment_actions WHERE owner=? ORDER BY id DESC LIMIT ?",
+        (owner, max(1, min(500, limit))),
+        fetch="all",
+    )
+    return [dict(r) for r in rows]
 
 
 def revoke_action(owner: str, action_id: int) -> dict[str, Any] | None:
@@ -316,29 +321,23 @@ def record_push(
     status: str,
     summary: str,
 ) -> dict[str, Any]:
-    now = _utc_now_iso()
-    with closing(connect()) as conn, conn:
-        conn.execute("BEGIN IMMEDIATE")
-        cur = conn.execute(
-            """
-            INSERT INTO push_logs(
-                owner, run_id, store, snapshot, transport, dry_run, status, summary, created_at
-            )
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
-            """,
-            (owner, run_id, store, snapshot, transport, int(dry_run), status, summary, now),
-        )
-        row = conn.execute("SELECT * FROM push_logs WHERE id=?", (cur.lastrowid,)).fetchone()
-        return dict(row)
+    row_id = _exec(
+        "INSERT INTO push_logs("
+        "owner, run_id, store, snapshot, transport, dry_run, status, summary, created_at"
+        ") VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+        (owner, run_id, store, snapshot, transport, int(dry_run), status, summary, _utc_now_iso()),
+        fetch="lastrowid",
+    )
+    return dict(_exec("SELECT * FROM push_logs WHERE id=?", (row_id,), fetch="one"))
 
 
 def list_push_logs(owner: str, limit: int = 30) -> list[dict[str, Any]]:
-    with closing(connect()) as conn:
-        rows = conn.execute(
-            "SELECT * FROM push_logs WHERE owner=? ORDER BY id DESC LIMIT ?",
-            (owner, max(1, min(200, limit))),
-        )
-        return [dict(r) for r in rows]
+    rows = _exec(
+        "SELECT * FROM push_logs WHERE owner=? ORDER BY id DESC LIMIT ?",
+        (owner, max(1, min(200, limit))),
+        fetch="all",
+    )
+    return [dict(r) for r in rows]
 
 
 _DEFAULT_SETTINGS: dict[str, Any] = {
@@ -354,20 +353,19 @@ _DEFAULT_SETTINGS: dict[str, Any] = {
 
 
 def get_fba_settings() -> dict[str, Any]:
-    with closing(connect()) as conn:
-        row = conn.execute("SELECT * FROM fba_settings WHERE id = 1").fetchone()
-        if row is None:
-            return dict(_DEFAULT_SETTINGS)
-        return {
-            "default_coverage_days": int(row["default_coverage_days"]),
-            "spike_ratio_pct": int(row["spike_ratio_pct"]),
-            "default_transport": str(row["default_transport"]),
-            "schedule_enabled": bool(row["schedule_enabled"]),
-            "schedule_time": str(row["schedule_time"]),
-            "schedule_timezone": str(row["schedule_timezone"]),
-            "schedule_live_push": bool(row["schedule_live_push"]),
-            "updated_at": str(row["updated_at"]),
-        }
+    row = _exec("SELECT * FROM fba_settings WHERE id = 1", fetch="one")
+    if row is None:
+        return dict(_DEFAULT_SETTINGS)
+    return {
+        "default_coverage_days": int(row["default_coverage_days"]),
+        "spike_ratio_pct": int(row["spike_ratio_pct"]),
+        "default_transport": str(row["default_transport"]),
+        "schedule_enabled": bool(row["schedule_enabled"]),
+        "schedule_time": str(row["schedule_time"]),
+        "schedule_timezone": str(row["schedule_timezone"]),
+        "schedule_live_push": bool(row["schedule_live_push"]),
+        "updated_at": str(row["updated_at"]),
+    }
 
 
 def save_fba_settings(data: dict[str, Any]) -> dict[str, Any]:

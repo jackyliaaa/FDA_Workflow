@@ -13,6 +13,7 @@ from shared.erp_clients.lingxing_client import LingxingAdsClient
 class CircuitBreakerResult:
     allowed: bool
     requires_manager_approval: bool
+    hard_blocked: bool = False
     blocked_reasons: list[str] = field(default_factory=list)
 
 
@@ -36,7 +37,8 @@ def evaluate_circuit_breaker(
         if orders_7d > 0:
             return CircuitBreakerResult(
                 allowed=False,
-                requires_manager_approval=True,
+                requires_manager_approval=False,
+                hard_blocked=True,
                 blocked_reasons=[f"该词近7天已出单 {orders_7d} 单，熔断禁止作为否词执行"],
             )
         if spend_share_pct > max_spend_share_pct and not is_mgr:
