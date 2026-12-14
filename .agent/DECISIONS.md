@@ -39,3 +39,7 @@
 ## ADR-010：Codex 与 Antigravity 协同持久化上下文约定
 - **决策**：通过根目录 `AGENTS.md` 约束流程，以 `.agent/` 下 6 份文档作为跨 Agent 共享记忆与任务交接契约。
 - **原因**：避免模型切换时重复解释背景，同时防止后手 Agent 误覆前手未提交代码或丢失既定约束。
+
+## ADR-011：ERP 外部写入四层硬锁与 pytest 测试物理锁
+- **决策**：在 `shared/config.py` 新增 `ERP_WRITE_ENABLED`（默认 `false`）与 `ERP_ALLOWED_WRITE_STORES`（默认空），在 `LingxingAdsClient._live_post()` 及 4 个写方法入口实施「Mode + 写总闸 + 非本地仅 production + 店铺白名单」四层硬锁；`tools_api.py`、`execution_guard.py`、`decision_store.py` 全链路透传 `store_id` 并防 `ERP_PROVIDER=mock` 绕过；`tests/conftest.py` 自动锁定测试期间 `ERP_WRITE_ENABLED=false`、空白名单与无效域名 `http://mock-erp.invalid`。
+- **原因**：确保接入真实 ERP 凭据后，开发、测试或误操作绝不会触发真实外部写入，且工作台只读与 `dry_run=True` 演练不受影响。

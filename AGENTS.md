@@ -9,6 +9,7 @@
    - **精度与时区**：金额、汇率、ACOS、毛利计算一律用 `decimal.Decimal`（禁用 `float`）；时间处理必须显式绑定站点时区（`zoneinfo.ZoneInfo`）；欧站表格解析必须处理小数逗号（如 `19,99`）与多编码探测。
    - **字节与回译**：亚马逊 Search Terms 等字段必须用 `len(text.encode("utf-8"))` 做字节硬校验；小语种输出必须附带逐句中文直译对照；图片提取的物理参数必须高亮提示人工核对。
    - **大表与写保护**：>200 行的报表/评论严禁整表直塞单次 Prompt，必须先由 Python 过滤聚合或分批处理；任何外部系统写操作必须默认 `dry_run: bool = True`。
+   - **ERP 外部写入四层硬锁**：开发/调试/联调/测试期间仅允许只读与 `dry_run=True`，严禁 Agent 擅自开启 `ERP_WRITE_ENABLED=true`、修改 `ERP_ALLOWED_WRITE_STORES` 白名单或调用 `dry_run=False` 外部写接口；任何实盘写入必须先展示 `dry_run=True` 变更清单并获得用户明确书面确认。
    - **禁止幻觉**：严禁让 LLM 心算财务与库存公式；业务口径（如广告归因剔除天数、断货日剔除规则）未明确时立即暂停提问，禁止编造规则。
 4. **Dify 协作**：生成或修改 Dify `workflow.yml` 前必须先读取 `templates/dify_base_workflow.yml` 对齐 Schema，禁止无参考盲写 YAML。
 5. **完成定义**：代码变更必须通过 `uv run ruff check .` 与 `uv run pytest -q`；输出报告必须如实区分“真实联调”、“Mock 验证”与“待人工确认项”。
