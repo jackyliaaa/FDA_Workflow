@@ -45,26 +45,32 @@ class WorkspaceSettings(BaseSettings):
     erp_base_url: str = "http://localhost:8000"
     erp_app_id: str = ""
     erp_app_secret: str = ""
+    erp_write_enabled: bool = False
+    erp_allowed_write_stores: str = ""
 
     # 5. 飞书应用机器人与多维表格配置
     feishu_app_id: str = ""
     feishu_app_secret: str = ""
-    feishu_chat_id: str = ""
     feishu_bitable_app_token: str = ""
-    fba_feishu_webhook_url: str = ""
-    fba_feishu_webhook_secret: str = ""
-    fba_feishu_chat_id: str = ""
 
-    # 6. PPC 每日定时巡检调度配置（写保护默认 dry_run，仅显式开启 live_push 才外发飞书）
+    # 6. PPC 每日定时巡检调度配置（仅定时巡检与落盘草稿，不推送飞书群）
     ppc_daily_schedule_enabled: bool = True
     ppc_daily_run_time: str = "08:30"
     ppc_daily_timezone: str = "Asia/Shanghai"
     ppc_daily_sites: str = "US,DE,JP"
     ppc_daily_erp_mode: str = "live"
     ppc_daily_use_llm: bool = True
-    ppc_daily_live_push: bool = False
     ppc_default_manager_name: str = ""
     ppc_default_manager_open_id: str = ""
+
+    def allowed_write_store_list(self) -> list[str]:
+        """解析允许外部实盘写入的店铺白名单（去重保序，空则禁止全部外部写入）。"""
+        seen: list[str] = []
+        for raw in self.erp_allowed_write_stores.split(","):
+            clean = raw.strip()
+            if clean and clean not in seen:
+                seen.append(clean)
+        return seen
 
 
 @lru_cache(maxsize=1)

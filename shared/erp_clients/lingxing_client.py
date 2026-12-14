@@ -9,6 +9,7 @@ from datetime import date
 from decimal import Decimal
 from pathlib import Path
 from typing import Any
+from urllib.parse import urlparse
 
 import httpx
 
@@ -46,6 +47,9 @@ class LingxingAdsClient(BaseErpAdsClient):
         timeout_seconds: float = 10.0,
         max_retries: int = 2,
         mock_sample_map: dict[str, Path] | None = None,
+        write_enabled: bool = False,
+        allowed_write_stores: str | list[str] | set[str] | None = None,
+        app_env: str = "development",
     ) -> None:
         self.base_url = base_url.rstrip("/")
         self.app_id = app_id
@@ -54,6 +58,17 @@ class LingxingAdsClient(BaseErpAdsClient):
         self.timeout_seconds = timeout_seconds
         self.max_retries = max_retries
         self.mock_sample_map = mock_sample_map or DEFAULT_MOCK_SAMPLES
+        self.write_enabled = bool(write_enabled)
+        self.app_env = app_env.strip().lower() or "development"
+        if isinstance(allowed_write_stores, str):
+            raw_stores = allowed_write_stores.split(",")
+        elif allowed_write_stores is None:
+            raw_stores = []
+        else:
+            raw_stores = list(allowed_write_stores)
+        self.allowed_write_stores: set[str] = {
+            str(item).strip() for item in raw_stores if str(item).strip()
+        }
         self.last_aux_errors: list[str] = []
         self._cached_token: str = ""
         self._cached_token_header: str = "X-Access-Token"
@@ -158,6 +173,41 @@ class LingxingAdsClient(BaseErpAdsClient):
             "请先使用【离线 Excel/CSV 上传保底入口】继续作业。"
         ) from last_exc
 
+    def _is_local_base_url(self) -> bool:
+        host = (urlparse(self.base_url).hostname or "").strip().lower()
+        return host in {"localhost", "127.0.0.1", "::1"}
+
+    def _check_write_guard(self, *, store_id: str | None = None) -> str | None:
+        """四层外部写入硬门禁校验：通过返回 None，拦截返回中文原因。"""
+        if self.mode != "live":
+            return "当前为 ERP Mock 模式，已阻断真实外部写入，请在 Live ERP 联调通过后再执行。"
+        if not self.write_enabled:
+            return (
+                "ERP 外部写总闸（ERP_WRITE_ENABLED=false）未开启："
+                "已阻断真实外部写入，仅允许只读与 dry_run=True 演练。"
+            )
+        if not self._is_local_base_url() and self.app_env != "production":
+            return (
+                f"当前运行环境为 `{self.app_env}`（非 production），"
+                f"禁止向外部域名 `{self.base_url}` 发送写请求。"
+            )
+        if not self.allowed_write_stores:
+            return (
+                "ERP 允许写入店铺白名单（ERP_ALLOWED_WRITE_STORES）为空："
+                "默认禁止一切外部实盘写入。"
+            )
+        clean_store = (store_id or "").strip()
+        if (
+            clean_store
+            and "*" not in self.allowed_write_stores
+            and clean_store not in self.allowed_write_stores
+        ):
+            return (
+                f"店铺 `{clean_store}` 不在 ERP 允许写入白名单"
+                f"（{', '.join(sorted(self.allowed_write_stores))}）内，已阻断外部写入。"
+            )
+        return None
+
     def _live_post(
         self,
         path: str,
@@ -165,15 +215,27 @@ class LingxingAdsClient(BaseErpAdsClient):
         *,
         dry_run: bool,
         dry_msg: str,
+        store_id: str | None = None,
         extra: dict[str, Any] | None = None,
     ) -> dict[str, Any]:
-        if dry_run or self.mode != "live":
+        if dry_run:
             return {
                 "executed": False,
-                "dry_run": dry_run,
+                "dry_run": True,
                 "mode": self.mode,
                 "payload": payload,
                 "message": dry_msg,
+                **(extra or {}),
+            }
+        guard_err = self._check_write_guard(store_id=store_id)
+        if guard_err is not None:
+            return {
+                "executed": False,
+                "dry_run": False,
+                "blocked_by_guard": True,
+                "mode": self.mode,
+                "payload": payload,
+                "message": guard_err,
                 **(extra or {}),
             }
         header_name, token = self._fetch_access_token()
@@ -187,7 +249,10 @@ class LingxingAdsClient(BaseErpAdsClient):
         return {"executed": True, "dry_run": False, "erp_response": resp.json()}
 
     def submit_ad_actions(
-        self, actions: list[dict[str, Any]], dry_run: bool = True
+        self,
+        actions: list[dict[str, Any]],
+        dry_run: bool = True,
+        store_id: str | None = None,
     ) -> dict[str, Any]:
         idem = self.build_idempotency_key(actions)
         base_meta = {
@@ -205,14 +270,14 @@ class LingxingAdsClient(BaseErpAdsClient):
                 ),
                 **base_meta,
             }
-        if self.mode == "mock":
+        guard_err = self._check_write_guard(store_id=store_id)
+        if guard_err is not None:
             return {
                 "executed": False,
                 "dry_run": False,
-                "mode": "mock",
-                "message": (
-                    "当前为 ERP Mock 模式，已阻断真实外部写入，请在 Live ERP 联调通过后再执行。"
-                ),
+                "blocked_by_guard": True,
+                "mode": self.mode,
+                "message": guard_err,
                 **base_meta,
             }
         try:
@@ -224,6 +289,7 @@ class LingxingAdsClient(BaseErpAdsClient):
                     if ("降价" in dec_txt or dec_txt == "bid_down")
                     else ("harvest" if ("提词" in dec_txt or dec_txt == "harvest") else "negative")
                 )
+                act_store = str(act.get("store_id") or store_id or "").strip() or None
                 if cat == "bid_down":
                     tgt_id = str(act.get("target_id") or "").strip()
                     raw_nb = act.get("new_bid")
@@ -235,6 +301,7 @@ class LingxingAdsClient(BaseErpAdsClient):
                                 reason=str(act.get("reason") or "FDE Agent 审核降价"),
                                 site=str(act.get("site") or "US"),
                                 currency=str(act.get("currency") or ""),
+                                store_id=act_store,
                                 dry_run=False,
                             )
                         )
@@ -275,6 +342,7 @@ class LingxingAdsClient(BaseErpAdsClient):
                     keyword_text=kw_text,
                     match_type=resolved_mt,
                     reason=str(act.get("reason") or "FDE Agent 审核确认"),
+                    store_id=act_store,
                     dry_run=False,
                 )
                 responses.append(res.get("erp_response", res))
@@ -367,6 +435,7 @@ class LingxingAdsClient(BaseErpAdsClient):
         match_type: str = "NEGATIVE_EXACT",
         reason: str = "FDE Agent 审核确认",
         ad_group_id: str | None = None,
+        store_id: str | None = None,
         dry_run: bool = True,
     ) -> dict[str, Any]:
         """提交单条否定关键词（默认 dry_run=True）。"""
@@ -382,6 +451,7 @@ class LingxingAdsClient(BaseErpAdsClient):
             },
             dry_run=dry_run,
             dry_msg="DRY-RUN 安全保护生效：未向外部 ERP 写入否定词。",
+            store_id=store_id,
         )
 
     def adjust_target_bid(
@@ -392,6 +462,7 @@ class LingxingAdsClient(BaseErpAdsClient):
         reason: str = "高ACOS降价观察",
         site: str = "US",
         currency: str = "",
+        store_id: str | None = None,
         dry_run: bool = True,
     ) -> dict[str, Any]:
         """提交投放词出价调整（默认 dry_run=True，全链路按站点/币种 Decimal 精度量化）。"""
@@ -407,6 +478,7 @@ class LingxingAdsClient(BaseErpAdsClient):
             {"new_bid": str(bid_dec), "reason": reason, "dry_run": dry_run},
             dry_run=dry_run or not target_id,
             dry_msg="DRY-RUN 安全保护生效：未向外部 ERP 修改出价。",
+            store_id=store_id,
             extra={"target_id": target_id},
         )
 
@@ -418,6 +490,7 @@ class LingxingAdsClient(BaseErpAdsClient):
         match_type: str = "NEGATIVE_EXACT",
         reason: str = "运营撤销否词",
         ad_group_id: str | None = None,
+        store_id: str | None = None,
         dry_run: bool = True,
     ) -> dict[str, Any]:
         """撤销已提交的否定关键词（默认 dry_run=True）。"""
@@ -433,4 +506,5 @@ class LingxingAdsClient(BaseErpAdsClient):
             },
             dry_run=dry_run,
             dry_msg="DRY-RUN 安全保护生效：未向外部 ERP 撤销否定词。",
+            store_id=store_id,
         )

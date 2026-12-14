@@ -32,8 +32,7 @@ from shared.excel_parsers import (
 from shared.feishu_push import (
     FeishuAppBot,
     FeishuAppBotError,
-    build_multi_site_ppc_card,
-    build_ppc_inspection_card,
+    build_escalation_feishu_card,
 )
 
 SAMPLES_DIR = (
@@ -154,100 +153,25 @@ def test_feishu_app_bot_dry_run_and_missing_creds(monkeypatch: pytest.MonkeyPatc
 
     monkeypatch.setattr(httpx, "post", _forbid_network)
 
-    card = build_ppc_inspection_card(
-        site="US",
-        currency="USD",
-        reference_date="2026-12-10",
-        cutoff_date="2026-12-07",
-        total_settled_spend="123.45",
-        negative_items=[
-            {
-                "item_id": "neg_01",
-                "term": "wired headphones 3.5mm jack",
-                "zh": "有线耳机 3.5毫米插孔",
-                "decision": "精准否定",
-                "match_type": "NEGATIVE_EXACT",
-                "campaign_id": "CMP-US-SP-EARBUD-AUTO",
-                "ad_group_id": "AG-01",
-                "asin": "B09X8899AA",
-                "spend": "44.80",
-                "clicks": "32",
-                "orders": "0",
-                "acos": "0单",
-                "reason": "买家要3.5mm有线耳机，本品纯无线不兼容",
-            },
-            {
-                "item_id": "neg_02",
-                "term": "ipad keyboard case",
-                "zh": "iPad 键盘壳",
-                "decision": "精准否定",
-                "match_type": "NEGATIVE_EXACT",
-                "campaign_id": "CMP-US-SP-MECHKB-BROAD",
-                "ad_group_id": "AG-02",
-                "asin": "B09K7755BB",
-                "spend": "49.30",
-                "clicks": "29",
-                "orders": "0",
-                "acos": "0单",
-                "reason": "找iPad键盘壳的，与本品完全无关",
-            },
-        ],
-        bid_down_items=[],
-        harvest_items=[],
-        dry_run=True,
-        total_settled_orders=5,
-        overall_acos_pct="18.50%",
-        bulk_draft_count=2,
-        card_id="ppc_test_card_01",
+    card = build_escalation_feishu_card(
+        {
+            "id": 101,
+            "site": "US",
+            "store_id": "default",
+            "action": "approve",
+            "search_term": "wired headphones 3.5mm jack",
+            "asin": "B09X8899AA",
+            "campaign_id": "CMP-US-SP-EARBUD-AUTO",
+            "blocked_reason": "操作人权限受限，需主管审批",
+            "requester_name": "运营A",
+            "assigned_manager_name": "主管B",
+            "assigned_manager_open_id": "ou_mgr_1",
+            "status": "pending",
+        }
     )
     assert card["card"]["schema"] == "2.0"
     assert card["card"]["config"]["update_multi"] is True
-    assert card["card"]["header"]["template"] == "green"
-    elements = card["card"]["body"]["elements"]
-    assert elements[0]["tag"] == "column_set"
-    assert elements[4]["content"].startswith("**1. wired headphones 3.5mm jack**\n")
-    btn_row = elements[5]
-    assert btn_row["tag"] == "column_set"
-    actions = [c["elements"][0]["behaviors"][0]["value"]["action"] for c in btn_row["columns"]]
-    assert actions == ["approve", "reject", "skip"]
-    assert btn_row["columns"][0]["elements"][0]["behaviors"][0]["value"]["item_id"] == "neg_01"
-
-    # 测试局部回刷：neg_01 已确认后按钮替换为状态标签，neg_02 按钮保持不变
-    updated_card = build_ppc_inspection_card(
-        site="US",
-        currency="USD",
-        reference_date="2026-12-10",
-        cutoff_date="2026-12-07",
-        total_settled_spend="123.45",
-        negative_items=[
-            {
-                "item_id": "neg_01",
-                "term": "wired headphones 3.5mm jack",
-                "decision": "精准否定",
-                "spend": "44.80",
-                "clicks": "32",
-                "orders": "0",
-            },
-            {
-                "item_id": "neg_02",
-                "term": "ipad keyboard case",
-                "decision": "精准否定",
-                "spend": "49.30",
-                "clicks": "29",
-                "orders": "0",
-            },
-        ],
-        bid_down_items=[],
-        harvest_items=[],
-        card_id="ppc_test_card_01",
-        item_states={
-            "neg_01": {"action": "approve", "operator": "运营A", "handled_at": "22:10:00"}
-        },
-    )
-    upd_els = updated_card["card"]["body"]["elements"]
-    assert upd_els[5]["tag"] == "markdown"
-    assert "已确认否词" in upd_els[5]["content"]
-    assert upd_els[7]["tag"] == "column_set"
+    assert card["card"]["header"]["template"] == "orange"
 
     bot = FeishuAppBot(app_id="", app_secret="")
     res = bot.send_card(card, chat_id="", dry_run=True)
@@ -259,83 +183,12 @@ def test_feishu_app_bot_dry_run_and_missing_creds(monkeypatch: pytest.MonkeyPatc
 
 
 def test_to_simplified_chinese_and_feishu_card_normalization() -> None:
-    """推送中的翻译与诊断原因应强制转为简体中文，同时保持原始搜索词不变。"""
+    """繁体中文与日文新字体汉字应强制转为中国大陆规范简体中文。"""
     assert to_simplified_chinese("無線藍牙耳機 降噪") == "无线蓝牙耳机 降噪"
     assert to_simplified_chinese("保護殼 鍵盤") == "保护壳 键盘"
     assert to_simplified_chinese("寵物自動餵食器 貓糧 乾糧") == "宠物自动喂食器 猫粮 干粮"
     assert to_simplified_chinese("3.5mm有線耳機 轉接頭") == "3.5mm有线耳机 转接头"
     assert to_simplified_chinese("補聴器 骨伝導") == "补听器 骨传导"
-
-    single_card = build_ppc_inspection_card(
-        site="JP",
-        currency="JPY",
-        reference_date="2026-12-10",
-        cutoff_date="2026-12-07",
-        total_settled_spend="5000",
-        negative_items=[
-            {
-                "item_id": "neg_01",
-                "term": "補聴器 高齢者",
-                "zh": "助聽器 老人用 無線耳機",
-                "decision": "精准否定",
-                "spend": "2400",
-                "clicks": "18",
-                "orders": "0",
-                "reason": "買家找醫療助聽器，與本品無關",
-            }
-        ],
-        bid_down_items=[],
-        harvest_items=[],
-    )
-    single_md = "\n".join(
-        el.get("content", "")
-        for el in single_card["card"]["body"]["elements"]
-        if el.get("tag") == "markdown"
-    )
-    assert "**1. 補聴器 高齢者**" in single_md
-    assert "直译：助听器 老人用 无线耳机" in single_md
-    assert "买家找医疗助听器，与本品无关" in single_md
-    assert "無線耳機" not in single_md
-    assert "無關" not in single_md
-
-    multi_card = build_multi_site_ppc_card(
-        site_sections=[
-            {
-                "site": "JP",
-                "currency": "JPY",
-                "cutoff_date": "2026-12-07",
-                "total_settled_spend": "5000",
-                "negative_items": [
-                    {
-                        "item_id": "neg_01",
-                        "term": "補聴器 高齢者",
-                        "zh": "助聽器 保護殼 鍵盤",
-                        "decision": "精准否定",
-                        "spend": "2400",
-                        "clicks": "18",
-                        "orders": "0",
-                        "reason": "純有線設備配件，完全不相容",
-                    }
-                ],
-                "bid_down_items": [],
-                "harvest_items": [],
-            }
-        ],
-        reference_date="2026-12-10",
-        expanded_sites={"JP"},
-    )
-    panel = next(
-        el for el in multi_card["card"]["body"]["elements"] if el.get("tag") == "collapsible_panel"
-    )
-    panel_md = "\n".join(
-        el.get("content", "") for el in panel["elements"] if el.get("tag") == "markdown"
-    )
-    assert "**1. 補聴器 高齢者**" in panel_md
-    assert "直译：助听器 保护壳 键盘" in panel_md
-    assert "纯有线设备配件，完全不相容" in panel_md
-    assert "不相容" in panel_md
-    assert "保護殼" not in panel_md
-    assert "鍵盤" not in panel_md
 
 
 def test_dirty_data_and_corrupted_xlsx_rejected() -> None:
