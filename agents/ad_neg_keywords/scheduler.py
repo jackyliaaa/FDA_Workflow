@@ -90,7 +90,6 @@ def _resolve_schedule(settings: WorkspaceSettings | None) -> ScheduleConfigModel
         sites=parse_sites_csv(settings.ppc_daily_sites),
         erp_mode=settings.ppc_daily_erp_mode,
         use_llm=settings.ppc_daily_use_llm,
-        live_push=settings.ppc_daily_live_push,
     )
 
 
@@ -124,13 +123,10 @@ def run_scheduled_cycle(
     else:
         pending = list(sites)
 
-    live_push = (not dry_run_override) if dry_run_override is not None else sched_cfg.live_push
     results = runner(
         sites=pending,
         erp_mode=sched_cfg.erp_mode,
         use_llm=sched_cfg.use_llm,
-        push_feishu=True,
-        live_push=live_push,
     )
 
     ok_sites = set(done_today - {"*"})
@@ -149,7 +145,7 @@ def run_scheduled_cycle(
         send_ops_alert(
             title=f"每日 PPC 定时巡检部分站点失败 ({','.join(failed)})",
             detail=json.dumps(results, ensure_ascii=False),
-            dry_run=not live_push,
+            dry_run=True,
         )
     if dry_run_override is not True and (ok_sites or not failed):
         resolved_lock.parent.mkdir(parents=True, exist_ok=True)
@@ -174,7 +170,6 @@ def run_scheduled_cycle(
         "sites": pending,
         "completed_sites": sorted(ok_sites),
         "failed_sites": sorted(set(failed)),
-        "live_push": live_push,
         "results": results,
     }
 
@@ -219,7 +214,7 @@ def serve_forever(
     )
     print(
         f"[PPC Scheduler] 已启动 | 启用={init_sched.enabled} | 时区={init_sched.timezone} | "
-        f"每日时间={init_sched.run_time} | 站点={','.join(sites)} | 下次推送={nxt.isoformat()}",
+        f"每日时间={init_sched.run_time} | 站点={','.join(sites)} | 下次巡检={nxt.isoformat()}",
         flush=True,
     )
 
@@ -255,7 +250,7 @@ def serve_forever(
                 send_ops_alert(
                     title="每日 PPC 调度循环异常",
                     detail=str(exc),
-                    dry_run=not cur_sched.live_push,
+                    dry_run=True,
                 )
             now = _get_now(tz)
             done = _completed_sites_for_date(resolved_lock, now.date().isoformat())

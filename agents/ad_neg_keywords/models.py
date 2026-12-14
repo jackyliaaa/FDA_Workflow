@@ -240,7 +240,6 @@ class ErpInspectRequest(BaseModel):
     reference_date: date | None = None
     lookback_days: int | None = Field(default=None, ge=1, le=90)
     use_llm: bool = True
-    push_feishu: bool = False
     dry_run: bool = True
     thresholds: InspectionThresholds | None = None
 
@@ -257,6 +256,7 @@ class ApplyActionsRequest(BaseModel):
 class ApplyActionsResponse(BaseModel):
     executed: bool
     dry_run: bool
+    blocked_by_guard: bool = False
     mode: str
     idempotency_key: str
     action_count: int
@@ -272,7 +272,6 @@ class DifyInspectRequest(BaseModel):
     precomputed_json: str = ""
     notes: str = ""
     use_llm: bool = True
-    push_feishu: bool = False
     dry_run: bool = True
 
 
@@ -336,22 +335,6 @@ class BulkExportRequest(BaseModel):
     include_harvest_isolation: bool = False
     operator_name: str = "网页端运营"
     drafts: list[BulkDraftRow] = Field(default_factory=list)
-
-
-class FeishuPushCardRequest(BaseModel):
-    card_id: str
-    store_id: str = "default"
-    dry_run: bool = True
-
-
-class MultiSiteFeishuPushRequest(BaseModel):
-    sites: list[str] = Field(default_factory=lambda: ["US", "DE", "JP"])
-    store_id: str = "default"
-    erp_mode: str = "live"
-    reference_date: date | None = None
-    use_llm: bool = True
-    dry_run: bool = True
-    fallback_to_mock: bool = True
 
 
 class PpcAssistantAskRequest(BaseModel):

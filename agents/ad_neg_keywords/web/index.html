@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>跨境 AI 工具箱 · PPC 搜索词巡检</title>
+  <title>跨境电商 AI agent · PPC 搜索词巡检</title>
   <style>
     :root { --bg:#f5f7fa; --surface:#fff; --border:#e5e7eb; --border-strong:#d0d5dd; --text:#1f2329; --text-secondary:#646a73; --text-muted:#8f959e; --primary:#3370ff; --primary-hover:#245bdb; --primary-soft:#eef4ff; --danger:#d92d20; --danger-soft:#fef3f2; --warning:#d25f00; --warning-soft:#fff7e6; --success:#008a20; --success-soft:#ecfdf3; --info:#1677ff; --info-soft:#e6f4ff; --radius:10px; --shadow:0 1px 3px rgba(15,23,42,.06); }
     html { scrollbar-gutter:stable; }
@@ -139,11 +139,11 @@
   <aside class="sidebar">
     <div>
       <a class="brand" href="/" style="display:block;text-decoration:none;color:inherit;" title="PPC 搜索词巡检">
-        <div class="brand-title">🧭 跨境 AI 工具箱</div>
+        <div class="brand-title">跨境电商 AI agent</div>
         <div class="brand-sub">企业级运营智能工作台</div>
       </a>
-      <button type="button" id="sidebar-inspect" class="nav-item active" data-view="view-inspect" aria-current="page"><span>🔍 PPC 搜索词巡检</span><span class="nav-badge">已上线</span></button>
-      <a class="nav-item" href="/fba-stock-alert" style="text-decoration:none;"><span>📦 FBA 断货预警</span><span class="nav-badge live">已上线</span></a>
+      <button type="button" id="sidebar-inspect" class="nav-item active" data-view="view-inspect" aria-current="page"><span>PPC 搜索词巡检</span><span class="nav-badge">已上线</span></button>
+      <a class="nav-item" href="/fba-stock-alert" style="text-decoration:none;"><span>FBA 断货预警</span><span class="nav-badge live">已上线</span></a>
     </div>
     <div class="status-box">
       <div class="field" style="display:none;">
@@ -171,9 +171,9 @@
         </div>
       </div>
       <div class="header-badges">
-        <button type="button" class="btn" id="theme-toggle-btn" onclick="toggleToolboxTheme()">🌙 切换黑底</button>
+        <button type="button" class="btn" id="theme-toggle-btn" onclick="toggleToolboxTheme()">切换黑底</button>
         <a class="btn mobile-fba-link" href="/fba-stock-alert">FBA 断货预警</a>
-        <div id="promo-pill" class="promo-pill">🔥 大促保护模式已开启</div>
+        <div id="promo-pill" class="promo-pill">大促保护模式已开启</div>
       </div>
     </div>
 
@@ -216,9 +216,7 @@
           <div class="btn-group">
             <button id="btn-run" class="btn btn-primary">▶ 开始巡检</button>
             <select id="bulk-format-select" title="Bulk 导出格式" style="width:150px;"><option value="amazon_bulk_v2">官方 Bulk v2</option><option value="audit_draft">中文复核草稿</option></select>
-            <button id="btn-export" class="btn" disabled>📥 导出 Bulk 草稿表</button>
-            <button id="btn-push-feishu" class="btn" disabled>📨 推送飞书群卡片</button>
-            <button id="btn-push-all-feishu" class="btn">🗂️ 推送全站点折叠卡片</button>
+            <button id="btn-export" class="btn" disabled>导出 Bulk 草稿表</button>
           </div>
         </div>
         <div id="upload-zone" class="upload-zone" style="display:none;">
@@ -241,8 +239,8 @@
             <button class="tab active" data-tab="neg">🔴 建议否词 (<span id="cnt-neg">0</span>)</button>
             <button class="tab" data-tab="bid">🟡 降价观察 (<span id="cnt-bid">0</span>)</button>
             <button class="tab" data-tab="harv">🟢 提词拓词 (<span id="cnt-harv">0</span>)</button>
-            <button class="tab" data-tab="ngram">🧬 烧钱词根 (<span id="cnt-ngram">0</span>)</button>
-            <button class="tab" data-tab="hold">🛡️ 保护与暂不处理 (<span id="cnt-hold">0</span>)</button>
+            <button class="tab" data-tab="ngram">烧钱词根 (<span id="cnt-ngram">0</span>)</button>
+            <button class="tab" data-tab="hold">保护与暂不处理 (<span id="cnt-hold">0</span>)</button>
             <button class="tab" data-tab="all">全部 (<span id="cnt-all">0</span>)</button>
           </div>
           <input id="search-filter" type="text" placeholder="搜索关键词 / ASIN / 诊断原因..." style="width:240px;" />
@@ -275,8 +273,8 @@
       </section>
       <section class="card">
         <div class="toolbar" style="margin-bottom:8px;">
-          <div style="font-weight:700;font-size:15px;">📨 待主管二级审批转交单 (<span id="esc-pending-count">0</span>)</div>
-          <button id="btn-refresh-escalations" class="btn btn-sm">🔄 刷新转交单</button>
+          <div style="font-weight:700;font-size:15px;">待主管二级审批转交单 (<span id="esc-pending-count">0</span>)</div>
+          <button id="btn-refresh-escalations" class="btn btn-sm">刷新转交单</button>
         </div>
         <div class="table-wrap">
           <table>
@@ -286,7 +284,7 @@
         </div>
       </section>
       <section class="card">
-        <div class="toolbar" style="margin-bottom:8px;"><div style="font-weight:700;font-size:15px;">📜 最近审批操作留痕（支持一键撤销回滚）</div><button id="btn-refresh-logs" class="btn btn-sm">🔄 刷新留痕</button></div>
+        <div class="toolbar" style="margin-bottom:8px;"><div style="font-weight:700;font-size:15px;">最近审批操作留痕（支持一键撤销回滚）</div><button id="btn-refresh-logs" class="btn btn-sm">刷新留痕</button></div>
         <div class="table-wrap">
           <table>
             <thead><tr><th>ID</th><th>操作时间</th><th>操作人</th><th>审批结果</th><th>搜索词</th><th>广告活动</th><th>状态 / 回滚</th></tr></thead>
@@ -301,19 +299,18 @@
       <section class="card" style="padding:14px 18px;">
         <div class="toolbar" style="margin-bottom:10px;">
           <div>
-            <h2 style="font-size:16px;margin:0;">⚙️ 企业级 PPC 策略与运维设置中心</h2>
-            <div style="font-size:12px;color:var(--text-secondary);">统一管理投放阈值、二次熔断风控、每日定时调度、多店铺路由与 RBAC 权限</div>
+            <h2 style="font-size:16px;margin:0;">企业级 PPC 策略与运维设置中心</h2>
+            <div style="font-size:12px;color:var(--text-secondary);">统一管理投放阈值、二次熔断风控、每日定时调度与 RBAC 权限</div>
           </div>
           <div id="sso-status-pill" class="tag tag-blue">飞书企业免登检测中...</div>
         </div>
         <div class="tabs" id="st-tabs">
-          <button type="button" class="tab active" data-st="st-strategy">⚙️ 投放策略与大促</button>
-          <button type="button" class="tab" data-st="st-schedule">⏰ 每日定时调度</button>
-          <button type="button" class="tab" data-st="st-routing">👥 多店铺飞书路由</button>
-          <button type="button" class="tab" data-st="st-rbac">🔐 团队权限与店铺隔离</button>
-          <button type="button" class="tab" data-st="st-badcases">🧪 模型调优与 Bad Case</button>
-          <button type="button" class="tab" data-st="st-cards">🏷️ 商品属性卡</button>
-          <button type="button" class="tab" data-st="st-diag">🩺 系统连接与安全护栏</button>
+          <button type="button" class="tab active" data-st="st-strategy">投放策略与大促</button>
+          <button type="button" class="tab" data-st="st-schedule">每日定时调度</button>
+          <button type="button" class="tab" data-st="st-rbac">团队权限与店铺隔离</button>
+          <button type="button" class="tab" data-st="st-badcases">模型调优与 Bad Case</button>
+          <button type="button" class="tab" data-st="st-cards">商品属性卡</button>
+          <button type="button" class="tab" data-st="st-diag">系统连接与安全护栏</button>
         </div>
       </section>
 
@@ -321,20 +318,20 @@
         <div class="toolbar">
           <div><div style="font-weight:700;font-size:15px;">投放阈值、大促保护与风控熔断（需组长 / 管理员权限）</div><div style="font-size:12px;color:var(--text-secondary);">保存后立即对下一次巡检与审批生效，无需重启服务</div></div>
           <div class="action-row">
-            <button id="btn-reset-strategy" type="button" class="btn btn-sm">↩️ 恢复行业默认</button>
-            <button id="btn-save-strategy" class="btn btn-primary">💾 保存策略配置</button>
+            <button id="btn-reset-strategy" type="button" class="btn btn-sm">恢复行业默认</button>
+            <button id="btn-save-strategy" class="btn btn-primary">保存策略配置</button>
           </div>
         </div>
         <div class="preset-grid" id="preset-grid">
-          <button type="button" class="preset-card active" data-preset="balanced"><div class="preset-name">⚖️ 日常均衡（默认）</div><div class="preset-desc">3天归因 · 10点击 · 15%拓词</div></button>
-          <button type="button" class="preset-card" data-preset="promo"><div class="preset-name">🔥 黑五/Prime大促</div><div class="preset-desc">5天归因 · 20点击 · 防误杀</div></button>
-          <button type="button" class="preset-card" data-preset="profit"><div class="preset-name">💰 控费保利润</div><div class="preset-desc">8点击止损 · 降价75%触发</div></button>
-          <button type="button" class="preset-card" data-preset="launch"><div class="preset-name">🚀 新品冲量拓词</div><div class="preset-desc">15点击宽容 · 2单/22%拓词</div></button>
+          <button type="button" class="preset-card active" data-preset="balanced"><div class="preset-name">日常均衡（默认）</div><div class="preset-desc">3天归因 · 10点击 · 15%拓词</div></button>
+          <button type="button" class="preset-card" data-preset="promo"><div class="preset-name">黑五/Prime大促</div><div class="preset-desc">5天归因 · 20点击 · 防误杀</div></button>
+          <button type="button" class="preset-card" data-preset="profit"><div class="preset-name">控费保利润</div><div class="preset-desc">8点击止损 · 降价75%触发</div></button>
+          <button type="button" class="preset-card" data-preset="launch"><div class="preset-name">新品冲量拓词</div><div class="preset-desc">15点击宽容 · 2单/22%拓词</div></button>
         </div>
         <div id="strategy-effective-preview" class="preview-bar">当前实际生效阈值：计算中...</div>
         <div class="form-grid">
-          <div class="field"><label class="checkbox-field"><input id="cfg-promo" type="checkbox" /><span><strong>🔥 开启大促保护模式</strong>（强制归因≥5天、点击≥20）</span></label></div>
-          <div class="field"><label class="checkbox-field"><input id="cfg-inv-guard" type="checkbox" checked /><span><strong>📦 开启 FBA 低库存防断货拦截</strong>（缺货暂缓放量）</span></label></div>
+          <div class="field"><label class="checkbox-field"><input id="cfg-promo" type="checkbox" /><span><strong>开启大促保护模式</strong>（强制归因≥5天、点击≥20）</span></label></div>
+          <div class="field"><label class="checkbox-field"><input id="cfg-inv-guard" type="checkbox" checked /><span><strong>开启 FBA 低库存防断货拦截</strong>（缺货暂缓放量）</span></label></div>
           <div class="field"><label for="cfg-delay">归因延迟剔除天数</label><input id="cfg-delay" type="number" min="1" max="14" value="3" /></div>
           <div class="field"><label for="cfg-min-clicks">最小决策点击门槛</label><input id="cfg-min-clicks" type="number" min="1" max="100" value="10" /></div>
           <div class="field"><label for="cfg-harvest-orders">拓词最小订单数</label><input id="cfg-harvest-orders" type="number" min="1" max="50" value="3" /></div>
@@ -349,13 +346,12 @@
 
       <section id="st-schedule" class="card st-panel">
         <div class="toolbar">
-          <div><div style="font-weight:700;font-size:15px;">⏰ 每日定时巡检与飞书早报推送（跨平台调度）</div><div style="font-size:12px;color:var(--text-secondary);">由 scheduler.py 常驻执行，保存后下一个调度周期自动生效</div></div>
-          <button id="btn-save-schedule" class="btn btn-primary">💾 保存调度设置</button>
+          <div><div style="font-weight:700;font-size:15px;">每日定时巡检（跨平台调度）</div><div style="font-size:12px;color:var(--text-secondary);">由 scheduler.py 常驻执行，保存后下一个调度周期自动生效</div></div>
+          <button id="btn-save-schedule" class="btn btn-primary">保存调度设置</button>
         </div>
         <div class="form-grid" style="margin-top:12px;">
           <div class="field"><label class="checkbox-field"><input id="sch-enabled" type="checkbox" checked /><span><strong>启用每日定时巡检</strong></span></label></div>
           <div class="field"><label class="checkbox-field"><input id="sch-use-llm" type="checkbox" checked /><span><strong>启用 AI 语义诊断与小语种直译</strong></span></label></div>
-          <div class="field"><label class="checkbox-field"><input id="sch-live-push" type="checkbox" /><span><strong>外发真实飞书群卡片</strong>（关闭则仅生成本地草稿）</span></label></div>
           <div class="field"><label for="sch-time">每日触发时间（HH:MM）</label><input id="sch-time" type="text" value="08:30" /></div>
           <div class="field"><label for="sch-tz">调度时区（IANA）</label><select id="sch-tz"><option value="Asia/Shanghai">Asia/Shanghai (北京时间)</option><option value="America/Los_Angeles">America/Los_Angeles (美西)</option><option value="Europe/Berlin">Europe/Berlin (德国)</option><option value="Asia/Tokyo">Asia/Tokyo (日本)</option></select></div>
           <div class="field"><label for="sch-erp-mode">数据源模式</label><select id="sch-erp-mode"><option value="live">实时拉取 ERP (live)</option><option value="mock">演示样本 (mock)</option></select></div>
@@ -369,37 +365,16 @@
         <div id="sch-last-run" class="preview-bar" style="margin-top:12px;margin-bottom:0;">最近一次调度回执：加载中...</div>
       </section>
 
-      <section id="st-routing" class="card st-panel">
-        <div class="toolbar">
-          <div><div style="font-weight:700;font-size:15px;">👥 多店铺 / 站点分群路由与 @负责人配置（需组长 / 管理员权限）</div><div style="font-size:12px;color:var(--text-secondary);">按店铺 + 站点 + ASIN 精准路由到对应飞书群并 @负责人</div></div>
-        </div>
-        <div class="controls" style="margin-top:10px;">
-          <div class="field"><label for="rt-store">店铺 ID</label><input id="rt-store" type="text" value="default" style="width:120px;" /></div>
-          <div class="field"><label for="rt-site">站点</label><select id="rt-site"><option value="US">US 美国站</option><option value="DE">DE 德国站</option><option value="JP">JP 日本站</option></select></div>
-          <div class="field"><label for="rt-scope">匹配范围（* 或 ASIN）</label><input id="rt-scope" type="text" value="*" style="width:140px;" /></div>
-          <div class="field"><label for="rt-owner">负责运营姓名</label><input id="rt-owner" type="text" placeholder="如：张三" style="width:110px;" /></div>
-          <div class="field"><label for="rt-openid">飞书 OpenID</label><input id="rt-openid" type="text" placeholder="ou_xxx" style="width:130px;" /></div>
-          <div class="field"><label for="rt-chatid">目标飞书群 Chat ID</label><input id="rt-chatid" type="text" placeholder="oc_xxx" style="width:180px;" /></div>
-          <button id="btn-save-routing" class="btn btn-primary">➕ 保存路由规则</button>
-        </div>
-        <div class="table-wrap" style="margin-top:16px;">
-          <table>
-            <thead><tr><th>店铺 ID</th><th>站点</th><th>匹配范围</th><th>负责人</th><th>飞书 OpenID</th><th>目标飞书群 Chat ID</th><th>更新时间</th><th>操作</th></tr></thead>
-            <tbody id="routing-tbody"><tr><td colspan="8" class="empty-state">未配置自定义路由，当前默认使用 .env 全局群</td></tr></tbody>
-          </table>
-        </div>
-      </section>
-
       <section id="st-rbac" class="card st-panel">
         <div class="toolbar">
-          <div><div style="font-weight:700;font-size:15px;">🔐 团队成员 RBAC 角色与店铺访问隔离（需组长 / 管理员权限）</div><div style="font-size:12px;color:var(--text-secondary);">通过飞书 OpenID 绑定角色与可操作店铺清单，防止跨店越权</div></div>
+          <div><div style="font-weight:700;font-size:15px;">团队成员 RBAC 角色与店铺访问隔离（需组长 / 管理员权限）</div><div style="font-size:12px;color:var(--text-secondary);">通过飞书 OpenID 绑定角色与可操作店铺清单，防止跨店越权</div></div>
         </div>
         <div class="controls" style="margin-top:10px;">
           <div class="field"><label for="pm-oid">飞书 OpenID</label><input id="pm-oid" type="text" placeholder="ou_xxx" style="width:160px;" /></div>
           <div class="field"><label for="pm-name">成员姓名</label><input id="pm-name" type="text" placeholder="如：李四" style="width:120px;" /></div>
           <div class="field"><label for="pm-role">系统角色</label><select id="pm-role"><option value="operator">operator（普通运营）</option><option value="manager">manager（广告组长）</option><option value="admin">admin（系统管理员）</option></select></div>
           <div class="field"><label for="pm-stores">授权店铺（逗号分隔，* 表示全店）</label><input id="pm-stores" type="text" value="default" style="width:200px;" /></div>
-          <button id="btn-save-perm" class="btn btn-primary">➕ 保存成员授权</button>
+          <button id="btn-save-perm" class="btn btn-primary">保存成员授权</button>
         </div>
         <div class="table-wrap" style="margin-top:16px;">
           <table>
@@ -412,13 +387,13 @@
       <section id="st-badcases" class="card st-panel">
         <div class="toolbar">
           <div>
-            <div style="font-weight:700;font-size:15px;">🧪 模型调优与运营驳回 Bad Case（AI 运维 / 组长）</div>
+            <div style="font-weight:700;font-size:15px;">模型调优与运营驳回 Bad Case（AI 运维 / 组长）</div>
             <div style="font-size:12px;color:var(--text-secondary);">沉淀运营人工驳回的 AI 误判词，用于回流 evals 评测集、微调 Prompt 与完善商品属性卡</div>
           </div>
           <div class="action-row">
-            <button id="btn-refresh-badcases" type="button" class="btn btn-sm">🔄 刷新列表</button>
-            <button id="btn-download-badcases" type="button" class="btn btn-sm">📥 下载 CSV</button>
-            <button id="btn-export-badcases" type="button" class="btn btn-sm btn-primary">📤 同步落盘至 evals</button>
+            <button id="btn-refresh-badcases" type="button" class="btn btn-sm">刷新列表</button>
+            <button id="btn-download-badcases" type="button" class="btn btn-sm">下载 CSV</button>
+            <button id="btn-export-badcases" type="button" class="btn btn-sm btn-primary">同步落盘至 evals</button>
           </div>
         </div>
         <div class="table-wrap" style="margin-top:12px;">
@@ -431,11 +406,11 @@
 
       <section id="st-cards" class="card st-panel">
         <div class="toolbar">
-          <div><div style="font-weight:700;font-size:15px;">🏷️ 商品属性卡管理与批量导入</div><div style="font-size:12px;color:var(--text-secondary);">维护 ASIN 售价、目标 ACOS、自有品牌词（防误杀）与不兼容排除项；支持 CSV / Excel / MD 批量导入</div></div>
+          <div><div style="font-weight:700;font-size:15px;">商品属性卡管理与批量导入</div><div style="font-size:12px;color:var(--text-secondary);">维护 ASIN 售价、目标 ACOS、自有品牌词（防误杀）与不兼容排除项；支持 CSV / Excel / MD 批量导入</div></div>
           <div class="action-row">
-            <button id="btn-refresh-cards" type="button" class="btn btn-sm">🔄 刷新</button>
-            <button id="btn-download-card-tpl" type="button" class="btn btn-sm">📥 下载模板 CSV</button>
-            <button id="btn-import-cards" type="button" class="btn btn-sm btn-primary">📤 批量导入 CSV/Excel/MD</button>
+            <button id="btn-refresh-cards" type="button" class="btn btn-sm">刷新</button>
+            <button id="btn-download-card-tpl" type="button" class="btn btn-sm">下载模板 CSV</button>
+            <button id="btn-import-cards" type="button" class="btn btn-sm btn-primary">批量导入 CSV/Excel/MD</button>
             <input id="card-file-input" type="file" accept=".csv,.xlsx,.md" style="display:none;" />
           </div>
         </div>
@@ -454,7 +429,7 @@
           <div class="field"><label for="pc-exclusions">不兼容排除项（逗号分隔）</label><input id="pc-exclusions" type="text" placeholder="3.5mm有线,iPad键盘" /></div>
         </div>
         <div style="margin-top:10px;display:flex;justify-content:flex-end;">
-          <button id="btn-save-card" type="button" class="btn btn-primary btn-sm">💾 保存 / 更新属性卡</button>
+          <button id="btn-save-card" type="button" class="btn btn-primary btn-sm">保存 / 更新属性卡</button>
         </div>
         <div class="table-wrap" style="margin-top:12px;">
           <table>
@@ -466,8 +441,8 @@
 
       <section id="st-diag" class="card st-panel">
         <div class="toolbar">
-          <div><div style="font-weight:700;font-size:15px;">🩺 系统连接、知识库与安全护栏自检（脱敏状态）</div><div style="font-size:12px;color:var(--text-secondary);">实时核查 ERP、主备大模型、Dify 知识库与飞书通道配置状态，绝不展示密钥原文</div></div>
-          <button id="btn-refresh-diag" class="btn btn-sm">🔄 重新检测</button>
+          <div><div style="font-weight:700;font-size:15px;">系统连接、知识库与安全护栏自检（脱敏状态）</div><div style="font-size:12px;color:var(--text-secondary);">实时核查 ERP、主备大模型、Dify 知识库与飞书通道配置状态，绝不展示密钥原文</div></div>
+          <button id="btn-refresh-diag" class="btn btn-sm">重新检测</button>
         </div>
         <div id="diag-grid" class="diag-grid" style="margin-top:12px;"></div>
       </section>
@@ -477,7 +452,7 @@
       <section class="card" style="padding:14px 18px;">
         <div class="toolbar" style="margin-bottom:0;">
           <div>
-            <h2 style="font-size:16px;margin:0;">📊 企业级 PPC 巡检复盘中心</h2>
+            <h2 style="font-size:16px;margin:0;">企业级 PPC 巡检复盘中心</h2>
             <div style="font-size:12px;color:var(--text-secondary);">按币种隔离核算止损 · 追踪 AI 采纳率、Bulk 批次与团队人效</div>
           </div>
           <div class="action-row">
@@ -493,8 +468,8 @@
               <option value="DE">德国站 DE</option>
               <option value="JP">日本站 JP</option>
             </select>
-            <button id="btn-export-review-csv" class="btn btn-sm">📥 导出复盘 CSV</button>
-            <button id="btn-refresh-roi" class="btn btn-sm btn-primary">🔄 刷新看板</button>
+            <button id="btn-export-review-csv" class="btn btn-sm">导出复盘 CSV</button>
+            <button id="btn-refresh-roi" class="btn btn-sm btn-primary">刷新看板</button>
           </div>
         </div>
       </section>
@@ -509,10 +484,10 @@
       <section class="card" style="margin-top:16px;">
         <div class="toolbar">
           <div class="tabs" id="rv-tabs">
-            <button type="button" class="tab active" data-rv="rv-sites">🌍 站点与店铺汇总</button>
-            <button type="button" class="tab" data-rv="rv-top">🔥 止损 Top 10 词榜</button>
-            <button type="button" class="tab" data-rv="rv-batches">📦 Bulk 导出批次追溯</button>
-            <button type="button" class="tab" data-rv="rv-ops">👥 运营团队人效</button>
+            <button type="button" class="tab active" data-rv="rv-sites">站点与店铺汇总</button>
+            <button type="button" class="tab" data-rv="rv-top">止损 Top 10 词榜</button>
+            <button type="button" class="tab" data-rv="rv-batches">Bulk 导出批次追溯</button>
+            <button type="button" class="tab" data-rv="rv-ops">运营团队人效</button>
           </div>
         </div>
         <div id="rv-sites" class="rv-panel active table-wrap">
@@ -520,45 +495,42 @@
             <thead><tr><th>店铺 ID</th><th>站点</th><th>审词总数</th><th>否词 / 降价 / 提词</th><th>AI 采纳率</th><th>模拟止损</th><th>实执行止损</th><th>待落地数</th></tr></thead>
             <tbody id="rv-sites-tbody"><tr><td colspan="8" class="empty-state">加载中...</td></tr></tbody>
           </table>
+          <div id="rv-sites-pagination" class="pager" style="display:none;"></div>
         </div>
         <div id="rv-top" class="rv-panel table-wrap">
           <table>
             <thead><tr><th>搜索词</th><th>站点 / 店铺</th><th>ASIN / 活动</th><th>动作</th><th>拦截近7天花费</th><th>执行状态 / 批次</th><th>操作人</th></tr></thead>
             <tbody id="rv-top-tbody"><tr><td colspan="7" class="empty-state">暂无止损记录</td></tr></tbody>
           </table>
+          <div id="rv-top-pagination" class="pager" style="display:none;"></div>
         </div>
         <div id="rv-batches" class="rv-panel table-wrap">
           <table>
             <thead><tr><th>批次号</th><th>导出时间</th><th>站点 / 店铺</th><th>模式</th><th>导出行数</th><th>操作人</th><th>文件名</th></tr></thead>
             <tbody id="rv-batches-tbody"><tr><td colspan="7" class="empty-state">暂无 Bulk 导出批次</td></tr></tbody>
           </table>
+          <div id="rv-batches-pagination" class="pager" style="display:none;"></div>
         </div>
         <div id="rv-ops" class="rv-panel">
-          <div style="font-weight:700;font-size:13px;margin-bottom:8px;">👥 运营团队审词人效</div>
+          <div style="font-weight:700;font-size:13px;margin-bottom:8px;">运营团队审词人效</div>
           <div class="table-wrap">
             <table>
               <thead><tr><th>操作人</th><th>总操作数</th><th>确认批准</th><th>驳回</th><th>撤销回滚</th><th>累计止损（分币种）</th></tr></thead>
               <tbody id="rv-ops-tbody"><tr><td colspan="6" class="empty-state">暂无数据</td></tr></tbody>
             </table>
           </div>
+          <div id="rv-ops-pagination" class="pager" style="display:none;"></div>
         </div>
       </section>
     </div>
   </main>
 
-  <div id="feishu-modal" class="modal-backdrop">
-    <div class="modal">
-      <div class="modal-title">确认推送飞书群审批卡片？</div>
-      <div class="modal-body" id="feishu-modal-text">即将发送可交互审批卡片至目标飞书群。</div>
-      <div class="modal-footer"><button id="modal-cancel" class="btn">取消</button><button id="modal-confirm" class="btn btn-primary">确认发送</button></div>
-    </div>
-  </div>
   <div id="toast-container" class="toast-container"></div>
-  <button id="qa-fab" type="button" class="qa-fab">💬 AI 广告助手</button>
+  <button id="qa-fab" type="button" class="qa-fab">AI 广告助手</button>
   <section id="qa-drawer" class="qa-drawer" aria-label="PPC AI 广告问答助手">
     <div class="qa-head">
       <div>
-        <div class="qa-title">💬 PPC 广告 AI 助手</div>
+        <div class="qa-title">PPC 广告 AI 助手</div>
         <div class="qa-sub">Dify 知识库 + 当前巡检报表 · 仅限广告与运营问题</div>
       </div>
       <button id="qa-close" type="button" class="btn btn-sm">关闭</button>
@@ -579,7 +551,7 @@
   </section>
 
   <script>
-    const state = { report: null, activeTab: "neg", tablePage: 1, selectedFile: null, handledItems: {}, approvedNgramDrafts: {}, wlItems: [], wlPage: 1, logsItems: [], logsPage: 1 };
+    const state = { report: null, activeTab: "neg", tablePage: 1, selectedFile: null, handledItems: {}, approvedNgramDrafts: {}, wlItems: [], wlPage: 1, logsItems: [], logsPage: 1, rvData: { sites: [], top: [], batches: [], ops: [] }, rvPages: { sites: 1, top: 1, batches: 1, ops: 1 } };
     const ITEMS_PAGE_SIZE = 10;
     const WL_PAGE_SIZE = 6;
     const LOGS_PAGE_SIZE = 10;
@@ -709,7 +681,6 @@
         const sch = await apiJson("/enterprise/schedule");
         $("sch-enabled").checked = !!sch.enabled;
         $("sch-use-llm").checked = !!sch.use_llm;
-        $("sch-live-push").checked = !!sch.live_push;
         $("sch-time").value = sch.run_time || "08:30";
         $("sch-tz").value = sch.timezone || "Asia/Shanghai";
         $("sch-erp-mode").value = sch.erp_mode || "live";
@@ -736,7 +707,7 @@
       state.logsPage = Math.min(Math.max(1, state.logsPage), totalPages);
       const start = (state.logsPage - 1) * LOGS_PAGE_SIZE;
       const pageItems = items.slice(start, start + LOGS_PAGE_SIZE);
-      const actLabel = { approve:"✅ 确认否词", approve_bid_down:"✅ 确认降价", approve_harvest:"✅ 确认提词", reject:"❌ 已驳回", skip:"⏭ 已跳过", rollback:"↩️ 已撤销" };
+      const actLabel = { approve:"确认否词", approve_bid_down:"确认降价", approve_harvest:"确认提词", reject:"已驳回", skip:"已跳过", rollback:"已撤销" };
       $("logs-tbody").innerHTML = !pageItems.length
         ? '<tr><td colspan="7" class="empty-state">暂无审批记录</td></tr>'
         : pageItems.map((it) => {
@@ -747,9 +718,9 @@
             } else if (it.rolled_back) {
               opCol = '<span class="tag tag-orange">已撤销</span>';
             } else if (isLive) {
-              opCol = `<div class="action-row"><button class="btn btn-sm" data-rb="${it.id}" data-rb-live="0" data-rb-item="${esc(it.item_id||"")}" data-rb-card="${esc(it.card_id||"")}">👁️ 预览</button><button class="btn btn-sm btn-reject" data-rb="${it.id}" data-rb-live="1" data-rb-item="${esc(it.item_id||"")}" data-rb-card="${esc(it.card_id||"")}">↩️ 实盘撤销</button></div>`;
+              opCol = `<div class="action-row"><button class="btn btn-sm" data-rb="${it.id}" data-rb-live="0" data-rb-item="${esc(it.item_id||"")}" data-rb-card="${esc(it.card_id||"")}">预览</button><button class="btn btn-sm btn-reject" data-rb="${it.id}" data-rb-live="1" data-rb-item="${esc(it.item_id||"")}" data-rb-card="${esc(it.card_id||"")}">实盘撤销</button></div>`;
             } else {
-              opCol = `<button class="btn btn-sm" data-rb="${it.id}" data-rb-live="0" data-rb-item="${esc(it.item_id||"")}" data-rb-card="${esc(it.card_id||"")}">↩️ 撤销草稿</button>`;
+              opCol = `<button class="btn btn-sm" data-rb="${it.id}" data-rb-live="0" data-rb-item="${esc(it.item_id||"")}" data-rb-card="${esc(it.card_id||"")}">撤销草稿</button>`;
             }
             return `<tr><td>#${it.id}</td><td>${esc((it.timestamp||"").replace("T"," ").slice(0,19))}</td><td>${esc(it.operator||"运营")}</td><td>${actLabel[it.action]||esc(it.action)}</td><td><strong>${esc(it.search_term)}</strong></td><td>${esc(it.campaign_id||"-")}</td><td>${opCol}</td></tr>`;
           }).join("");
@@ -768,10 +739,10 @@
               const stTag = it.status === "pending"
                 ? `<span class="tag tag-orange">待 ${esc(it.assigned_manager_name || "主管")} 审批</span>`
                 : (it.status === "approved"
-                  ? `<span class="tag tag-green">✅ ${esc(it.reviewer_name || "主管")} 已批准</span>`
-                  : `<span class="tag tag-red">❌ ${esc(it.reviewer_name || "主管")} 已驳回</span>`);
+                  ? `<span class="tag tag-green">${esc(it.reviewer_name || "主管")} 已批准</span>`
+                  : `<span class="tag tag-red">${esc(it.reviewer_name || "主管")} 已驳回</span>`);
               const ops = it.status === "pending"
-                ? `<div class="action-row"><button class="btn btn-sm btn-approve" data-esc-act="approve" data-esc-id="${it.id}">✅ 主管批准</button><button class="btn btn-sm btn-reject" data-esc-act="reject" data-esc-id="${it.id}">❌ 主管驳回</button></div>`
+                ? `<div class="action-row"><button class="btn btn-sm btn-approve" data-esc-act="approve" data-esc-id="${it.id}">主管批准</button><button class="btn btn-sm btn-reject" data-esc-act="reject" data-esc-id="${it.id}">主管驳回</button></div>`
                 : `<span class="term-meta">${esc(it.review_note || "已完成")}</span>`;
               return `<tr><td>#${it.id}</td><td>${esc((it.created_at || "").replace("T", " ").slice(0, 19))}<div class="term-meta">${esc(it.requester_name)} (${esc(it.requester_role)})</div></td><td>${esc(it.site)} · ${esc(it.store_id)}</td><td><span class="tag tag-blue">${esc(actLbl[it.action] || it.action)}</span> <strong>${esc(it.search_term)}</strong><div class="term-meta">${esc(it.asin || "-")} · ${esc(it.campaign_id || "-")}</div></td><td>${esc(it.blocked_reason)}</td><td>${stTag}</td><td>${ops}</td></tr>`;
             }).join("");
@@ -809,29 +780,44 @@
         $("rv-adoption").textContent = `${s.ai_adoption_rate_pct || "0.00"}%`;
         $("rv-adoption-sub").textContent = `驳回率 ${s.reject_rate_pct || "0.00"}% · 回滚率 ${s.rollback_rate_pct || "0.00"}%`;
 
-        const ss = rv.by_site_store || [];
-        $("rv-sites-tbody").innerHTML = !ss.length
-          ? '<tr><td colspan="8" class="empty-state">当前窗口暂无站点店铺复盘数据</td></tr>'
-          : ss.map((r) => `<tr><td><strong>${esc(r.store_id)}</strong></td><td>${esc(r.site)}</td><td>${r.total_decisions}</td><td>${r.neg_count} / ${r.bid_count} / ${r.harvest_count}</td><td>${esc(r.ai_adoption_rate_pct)}%</td><td>${esc(r.simulated_saved)} ${esc(r.currency)}</td><td>${esc(r.live_executed_saved)} ${esc(r.currency)}</td><td>${r.pending_landing}</td></tr>`).join("");
-
-        const tops = rv.top_saved_terms || [];
-        $("rv-top-tbody").innerHTML = !tops.length
-          ? '<tr><td colspan="7" class="empty-state">暂无止损词记录</td></tr>'
-          : tops.map((t) => `<tr><td><strong>${esc(t.search_term)}</strong></td><td>${esc(t.site)} · ${esc(t.store_id)}</td><td>${esc(t.asin || "-")} / ${esc(t.campaign_id || "-")}</td><td>${esc(t.action)}</td><td><strong>${esc(t.spend_7d)} ${esc(t.currency)}</strong></td><td>${esc(t.execution_status)}${t.export_batch_id ? ` · ${esc(t.export_batch_id)}` : ""}</td><td>${esc(t.operator)}</td></tr>`).join("");
-
-        const batches = rv.export_batches || [];
-        $("rv-batches-tbody").innerHTML = !batches.length
-          ? '<tr><td colspan="7" class="empty-state">暂无 Bulk 导出批次</td></tr>'
-          : batches.map((b) => `<tr><td><strong>${esc(b.batch_id)}</strong></td><td>${esc((b.created_at || "").replace("T", " ").slice(0, 19))}</td><td>${esc(b.site)} · ${esc(b.store_id)}</td><td>${esc(b.export_mode)}</td><td>${b.row_count}</td><td>${esc(b.operator_name)}</td><td>${esc(b.csv_filename)}</td></tr>`).join("");
-
-        const ops = rv.by_operator || [];
-        $("rv-ops-tbody").innerHTML = !ops.length
-          ? '<tr><td colspan="6" class="empty-state">暂无操作人数据</td></tr>'
-          : ops.map((o) => {
-            const sv = Object.entries(o.saved_by_currency || {}).map(([k, v]) => `${v} ${k}`).join(" / ") || "0.00";
-            return `<tr><td><strong>${esc(o.operator)}</strong></td><td>${o.total_actions}</td><td>${o.approved}</td><td>${o.rejected}</td><td>${o.rolled_back}</td><td>${esc(sv)}</td></tr>`;
-          }).join("");
+        state.rvData = {
+          sites: rv.by_site_store || [],
+          top: rv.top_saved_terms || [],
+          batches: rv.export_batches || [],
+          ops: rv.by_operator || [],
+        };
+        state.rvPages = { sites: 1, top: 1, batches: 1, ops: 1 };
+        ["sites", "top", "batches", "ops"].forEach(renderReviewPanel);
       } catch (err) { showToast(err.message || "加载复盘数据失败", "error"); }
+    }
+
+    function renderReviewPanel(key) {
+      const items = state.rvData[key] || [];
+      const totalPages = Math.max(1, Math.ceil(items.length / ITEMS_PAGE_SIZE));
+      state.rvPages[key] = Math.min(Math.max(1, state.rvPages[key] || 1), totalPages);
+      const start = (state.rvPages[key] - 1) * ITEMS_PAGE_SIZE;
+      const pageItems = items.slice(start, start + ITEMS_PAGE_SIZE);
+      if (key === "sites") {
+        $("rv-sites-tbody").innerHTML = !pageItems.length
+          ? '<tr><td colspan="8" class="empty-state">当前窗口暂无站点店铺复盘数据</td></tr>'
+          : pageItems.map((r) => `<tr><td><strong>${esc(r.store_id)}</strong></td><td>${esc(r.site)}</td><td>${r.total_decisions}</td><td>${r.neg_count} / ${r.bid_count} / ${r.harvest_count}</td><td>${esc(r.ai_adoption_rate_pct)}%</td><td>${esc(r.simulated_saved)} ${esc(r.currency)}</td><td>${esc(r.live_executed_saved)} ${esc(r.currency)}</td><td>${r.pending_landing}</td></tr>`).join("");
+      } else if (key === "top") {
+        $("rv-top-tbody").innerHTML = !pageItems.length
+          ? '<tr><td colspan="7" class="empty-state">暂无止损词记录</td></tr>'
+          : pageItems.map((t) => `<tr><td><strong>${esc(t.search_term)}</strong></td><td>${esc(t.site)} · ${esc(t.store_id)}</td><td>${esc(t.asin || "-")} / ${esc(t.campaign_id || "-")}</td><td>${esc(t.action)}</td><td><strong>${esc(t.spend_7d)} ${esc(t.currency)}</strong></td><td>${esc(t.execution_status)}${t.export_batch_id ? ` · ${esc(t.export_batch_id)}` : ""}</td><td>${esc(t.operator)}</td></tr>`).join("");
+      } else if (key === "batches") {
+        $("rv-batches-tbody").innerHTML = !pageItems.length
+          ? '<tr><td colspan="7" class="empty-state">暂无 Bulk 导出批次</td></tr>'
+          : pageItems.map((b) => `<tr><td><strong>${esc(b.batch_id)}</strong></td><td>${esc((b.created_at || "").replace("T", " ").slice(0, 19))}</td><td>${esc(b.site)} · ${esc(b.store_id)}</td><td>${esc(b.export_mode)}</td><td>${b.row_count}</td><td>${esc(b.operator_name)}</td><td>${esc(b.csv_filename)}</td></tr>`).join("");
+      } else if (key === "ops") {
+        $("rv-ops-tbody").innerHTML = !pageItems.length
+          ? '<tr><td colspan="6" class="empty-state">暂无操作人数据</td></tr>'
+          : pageItems.map((o) => {
+              const sv = Object.entries(o.saved_by_currency || {}).map(([k, v]) => `${v} ${k}`).join(" / ") || "0.00";
+              return `<tr><td><strong>${esc(o.operator)}</strong></td><td>${o.total_actions}</td><td>${o.approved}</td><td>${o.rejected}</td><td>${o.rolled_back}</td><td>${esc(sv)}</td></tr>`;
+            }).join("");
+      }
+      renderPager($(`rv-${key}-pagination`), items.length, state.rvPages[key], ITEMS_PAGE_SIZE);
     }
 
     async function loadBadCases() {
@@ -856,7 +842,7 @@
           : productCardsCache.map((c, idx) => {
               const srcTag = c.source === "db" ? '<span class="tag tag-green">在线维护</span>' : '<span class="tag tag-grey">默认示例</span>';
               const delBtn = c.source === "db" ? `<button class="btn btn-sm btn-reject" data-pc-del="${esc(c.asin)}">删除</button>` : "";
-              return `<tr><td><strong>${esc(c.asin)}</strong><div class="term-meta">${esc(c.sku || "-")}</div></td><td><div>${esc(c.brand || "-")}</div><div class="term-meta">${esc((c.own_brand_terms || []).join(", ") || "-")}</div></td><td>${esc(c.selling_price || "-")} ${esc(c.currency)} · ${esc(c.target_acos_pct)}%<div class="term-meta">${esc(c.lifecycle_stage)} / ${esc(c.default_negative_level)}</div></td><td><div class="term-meta">${esc((c.campaigns || []).join(", ") || "-")}</div></td><td><div>✅ ${esc((c.core_features || []).slice(0, 3).join(", ") || "-")}</div><div class="term-meta">⛔ ${esc((c.exclusions || []).slice(0, 3).join(", ") || "-")}</div></td><td>${srcTag}</td><td><div class="action-row"><button class="btn btn-sm" data-pc-edit="${idx}">编辑</button>${delBtn}</div></td></tr>`;
+              return `<tr><td><strong>${esc(c.asin)}</strong><div class="term-meta">${esc(c.sku || "-")}</div></td><td><div>${esc(c.brand || "-")}</div><div class="term-meta">${esc((c.own_brand_terms || []).join(", ") || "-")}</div></td><td>${esc(c.selling_price || "-")} ${esc(c.currency)} · ${esc(c.target_acos_pct)}%<div class="term-meta">${esc(c.lifecycle_stage)} / ${esc(c.default_negative_level)}</div></td><td><div class="term-meta">${esc((c.campaigns || []).join(", ") || "-")}</div></td><td><div>${esc((c.core_features || []).slice(0, 3).join(", ") || "-")}</div><div class="term-meta">${esc((c.exclusions || []).slice(0, 3).join(", ") || "-")}</div></td><td>${srcTag}</td><td><div class="action-row"><button class="btn btn-sm" data-pc-edit="${idx}">编辑</button>${delBtn}</div></td></tr>`;
             }).join("");
       } catch (err) {
         if ($("st-cards-tbody")) $("st-cards-tbody").innerHTML = `<tr><td colspan="7" class="empty-state">${esc(err.message || "加载商品属性卡失败")}</td></tr>`;
@@ -889,8 +875,7 @@
 
     async function loadRoutingAndSso() {
       try {
-        const [rt, sso, me] = await Promise.all([
-          apiJson("/enterprise/routing"),
+        const [sso, me] = await Promise.all([
           apiJson(`/auth/feishu/sso-url?redirect_uri=${encodeURIComponent(`${location.origin}${location.pathname}`)}`),
           apiJson("/auth/me", { headers: { "X-Operator-Role": currentRole() } }).catch(() => null),
         ]);
@@ -898,9 +883,6 @@
         $("sso-status-pill").innerHTML = (sso.configured && sso.oauth_url)
           ? `飞书免登已绑定 (${esc(sso.app_id)})${meStr} · <a href="${esc(sso.oauth_url)}" target="_blank" style="color:inherit;text-decoration:underline;">立即飞书登录</a>`
           : `飞书免登未绑定 AppID${meStr}`;
-        $("routing-tbody").innerHTML = !rt.items.length
-          ? '<tr><td colspan="8" class="empty-state">未配置自定义路由，当前默认使用 .env 全局测试群</td></tr>'
-          : rt.items.map((r) => `<tr><td>${esc(r.store_id||"default")}</td><td><strong>${esc(r.site)}</strong></td><td>${esc(r.scope_key)}</td><td>${esc(r.owner_name)}</td><td>${esc(r.owner_open_id||"-")}</td><td>${esc(r.feishu_chat_id)}</td><td>${esc((r.updated_at||"").replace("T"," ").slice(0,19))}</td><td><button class="btn btn-sm btn-reject" data-rt-del="${r.id}">删除</button></td></tr>`).join("");
       } catch {}
     }
 
@@ -923,12 +905,12 @@
         const lr = d.scheduler?.last_run || {};
         $("sch-last-run").textContent = lr.last_run_date ? `最近调度回执：${lr.last_run_date} · 状态 ${lr.status || "ok"} · 已完成站点 ${(lr.completed_sites || []).join(",") || "-"}` : "最近一次调度回执：暂无本地执行记录";
         $("diag-grid").innerHTML = [
-          `<div class="diag-card"><div style="font-weight:700;margin-bottom:6px;">🛡️ 运行环境与写保护</div><div>环境：<code>${esc(d.app_env)}</code></div><div>默认写保护：${badge(d.default_dry_run, "DRY-RUN 开启", "直写模式")}</div></div>`,
-          `<div class="diag-card"><div style="font-weight:700;margin-bottom:6px;">🏢 合规 ERP 数据源</div><div>模式：<code>${esc(d.erp?.provider)}</code></div><div>凭据状态：${badge(d.erp?.credentials_configured)}</div></div>`,
-          `<div class="diag-card"><div style="font-weight:700;margin-bottom:6px;">🧠 主备大模型</div><div>主模型：<code>${esc(d.llm?.primary_model)}</code> ${badge(d.llm?.primary_configured)}</div><div>备模型：<code>${esc(d.llm?.fallback_model)}</code> ${badge(d.llm?.fallback_configured)}</div></div>`,
-          `<div class="diag-card"><div style="font-weight:700;margin-bottom:6px;">📚 Dify 知识库 RAG</div><div>服务：<code>${esc(d.dify?.base_url)}</code></div><div>知识库绑定：${badge(d.dify?.dataset_configured)}</div></div>`,
-          `<div class="diag-card"><div style="font-weight:700;margin-bottom:6px;">💬 飞书自建应用</div><div>机器人鉴权：${badge(d.feishu?.bot_configured)}</div><div>路由 ${d.feishu?.routing_rule_count || 0} 条 · 成员授权 ${d.feishu?.permission_count || 0} 人</div></div>`,
-          `<div class="diag-card"><div style="font-weight:700;margin-bottom:6px;">⏰ 定时早报调度</div><div>状态：${badge(d.scheduler?.enabled, "已启用", "已停用")} (${esc(d.scheduler?.run_time)})</div><div>外发模式：${d.scheduler?.live_push ? "真实群推送" : "仅草稿预览"}</div></div>`,
+          `<div class="diag-card"><div style="font-weight:700;margin-bottom:6px;">运行环境与写保护</div><div>环境：<code>${esc(d.app_env)}</code></div><div>默认写保护：${badge(d.default_dry_run, "DRY-RUN 开启", "直写模式")}</div></div>`,
+          `<div class="diag-card"><div style="font-weight:700;margin-bottom:6px;">合规 ERP 数据源</div><div>模式：<code>${esc(d.erp?.provider)}</code></div><div>凭据状态：${badge(d.erp?.credentials_configured)}</div></div>`,
+          `<div class="diag-card"><div style="font-weight:700;margin-bottom:6px;">主备大模型</div><div>主模型：<code>${esc(d.llm?.primary_model)}</code> ${badge(d.llm?.primary_configured)}</div><div>备模型：<code>${esc(d.llm?.fallback_model)}</code> ${badge(d.llm?.fallback_configured)}</div></div>`,
+          `<div class="diag-card"><div style="font-weight:700;margin-bottom:6px;">Dify 知识库 RAG</div><div>服务：<code>${esc(d.dify?.base_url)}</code></div><div>知识库绑定：${badge(d.dify?.dataset_configured)}</div></div>`,
+          `<div class="diag-card"><div style="font-weight:700;margin-bottom:6px;">飞书免登与权限</div><div>应用鉴权：${badge(d.feishu?.bot_configured)}</div><div>成员授权 ${d.feishu?.permission_count || 0} 人</div></div>`,
+          `<div class="diag-card"><div style="font-weight:700;margin-bottom:6px;">定时巡检调度</div><div>状态：${badge(d.scheduler?.enabled, "已启用", "已停用")} (${esc(d.scheduler?.run_time)})</div><div>巡检站点：${esc((d.scheduler?.sites || []).join(", ") || "-")}</div></div>`,
         ].join("");
       } catch (err) { showToast(err.message || "系统自检失败", "error"); }
     }
@@ -951,13 +933,12 @@
       $("promo-pill").style.display = rep.promo_mode_active ? "inline-block" : "none";
       const alerts = rep.inventory_alerts || [], deg = rep.degraded_warnings || [];
       $("inventory-banner").style.display = alerts.length ? "block" : "none";
-      $("inventory-banner").innerHTML = alerts.length ? "<strong>⚠️ FBA 低库存联动预警：</strong>" + alerts.map((a) => `${esc(a.asin)}（${esc(a.warning)}）`).join("；") : "";
+      $("inventory-banner").innerHTML = alerts.length ? "<strong>FBA 低库存联动预警：</strong>" + alerts.map((a) => `${esc(a.asin)}（${esc(a.warning)}）`).join("；") : "";
       $("degraded-banner").style.display = deg.length ? "block" : "none";
-      $("degraded-banner").innerHTML = deg.length ? "<strong>🚨 系统降级告警：</strong>" + deg.map(esc).join("；") : "";
+      $("degraded-banner").innerHTML = deg.length ? "<strong>系统降级告警：</strong>" + deg.map(esc).join("；") : "";
       $("cnt-neg").textContent = nNeg; $("cnt-bid").textContent = nBid; $("cnt-harv").textContent = nHarv;
       $("cnt-ngram").textContent = (rep.ngram_findings||[]).length; $("cnt-hold").textContent = nHold; $("cnt-all").textContent = all.length;
       updateExportButton();
-      $("btn-push-feishu").disabled = false;
     }
 
     function getHandledState(itemId, obj) {
@@ -971,16 +952,16 @@
     function handledBadgeHtml(h, isNgram = false) {
       if (h.action === "escalated") {
         const ts = h.handled_at ? ` · ${esc(h.handled_at)}` : "";
-        return `<span class="tag tag-orange">📨 已转交主管（${esc(h.manager || "广告主管")} #${esc(h.escalation_id || "")}）${ts}</span>`;
+        return `<span class="tag tag-orange">已转交主管（${esc(h.manager || "广告主管")} #${esc(h.escalation_id || "")}）${ts}</span>`;
       }
       const map = {
-        approve: isNgram ? "✅ 已处理（词组否定）" : "✅ 已处理（确认否词）",
-        approve_bid_down: "✅ 已处理（确认降价）",
-        approve_harvest: "✅ 已处理（确认提词）",
-        reject: "❌ 已驳回并保护",
-        skip: "⏭ 已跳过",
+        approve: isNgram ? "已处理（词组否定）" : "已处理（确认否词）",
+        approve_bid_down: "已处理（确认降价）",
+        approve_harvest: "已处理（确认提词）",
+        reject: "已驳回并保护",
+        skip: "已跳过",
       };
-      const label = map[h.action] || "✅ 已处理";
+      const label = map[h.action] || "已处理";
       const cls = h.fromHistory ? "tag-grey" : (h.action === "reject" ? "tag-red" : (h.action === "skip" ? "tag-grey" : "tag-green"));
       const ts = h.handled_at ? ` · ${esc(h.handled_at)}` : "";
       return `<span class="tag ${cls}">${label}${ts}</span>`;
@@ -1024,8 +1005,8 @@
                 const asinStr = asins.join(",");
                 const baseAttrs = `data-is-ngram="1" data-item="${esc(itemId)}" data-term="${esc(g.ngram)}" data-mt="NEGATIVE_PHRASE" data-asin="${esc(asinStr)}" data-spend="${esc(g.total_spend)}" data-cur="${esc(g.currency)}" data-orders="${esc(g.total_orders ?? 0)}" data-share="${esc(g.spend_share_pct ?? "0")}" data-zero-cnt="${esc(g.zero_order_term_count)}" data-clicks="${esc(g.total_clicks)}"`;
                 opHtml = hasOrders
-                  ? `<div class="action-row"><span class="tag tag-orange">⚠️ 已出单(${g.total_orders || 0}单)禁直接否根</span><button class="btn btn-sm btn-reject" data-act="reject" data-cmp="" ${baseAttrs}>驳回并保护</button><button class="btn btn-sm" data-act="skip" data-cmp="${esc(cmpStr)}" ${baseAttrs}>⏭ 跳过</button></div>`
-                  : `<div class="action-row"><button class="btn btn-sm btn-approve" data-act="approve" data-cmp="${esc(cmpStr)}" ${baseAttrs}>✅ 确认词组否定</button><button class="btn btn-sm btn-reject" data-act="reject" data-cmp="" ${baseAttrs}>驳回并保护</button><button class="btn btn-sm" data-act="skip" data-cmp="${esc(cmpStr)}" ${baseAttrs}>⏭ 跳过</button></div>`;
+                  ? `<div class="action-row"><span class="tag tag-orange">已出单(${g.total_orders || 0}单)禁直接否根</span><button class="btn btn-sm btn-reject" data-act="reject" data-cmp="" ${baseAttrs}>驳回并保护</button><button class="btn btn-sm" data-act="skip" data-cmp="${esc(cmpStr)}" ${baseAttrs}>跳过</button></div>`
+                  : `<div class="action-row"><button class="btn btn-sm btn-approve" data-act="approve" data-cmp="${esc(cmpStr)}" ${baseAttrs}>确认词组否定</button><button class="btn btn-sm btn-reject" data-act="reject" data-cmp="" ${baseAttrs}>驳回并保护</button><button class="btn btn-sm" data-act="skip" data-cmp="${esc(cmpStr)}" ${baseAttrs}>跳过</button></div>`;
               }
               const cntCell = hasOrders ? `${g.term_count} 个词（${g.total_orders || 0} 单 · ACOS ${esc(g.acos_pct ?? "-")}%）` : `${g.zero_order_term_count} 个`;
               const typeBadge = hasOrders ? `<span class="tag tag-orange">高ACOS有单词根</span> ` : "";
@@ -1082,14 +1063,14 @@
             opHtml = handledBadgeHtml(h, false);
           } else {
             const act = isNeg ? "approve" : (isBid ? "approve_bid_down" : "approve_harvest");
-            const lbl = isNeg ? "✅ 确认否词" : (isBid ? "✅ 确认降价" : "✅ 确认提词");
+            const lbl = isNeg ? "确认否词" : (isBid ? "确认降价" : "确认提词");
             const mt = (isNeg && d.is_asin_term) ? "NEGATIVE_PRODUCT_TARGETING" : (d.decision === "词组否定" ? "NEGATIVE_PHRASE" : "NEGATIVE_EXACT");
             const attrs = `data-item="${esc(itemId)}" data-term="${esc(d.customer_search_term)}" data-mt="${mt}" data-cmp="${esc(d.campaign_name)}" data-ag="${esc(d.ad_group_name||"")}" data-asin="${esc(d.asin||"")}" data-spend="${esc(d.spend)}" data-cur="${esc(d.currency)}" data-tgt="${esc(d.target_id||"")}" data-orders="${esc(d.orders_7d??0)}" data-share="${esc(d.spend_share_pct??"0")}" data-bid-pct="${esc(d.suggested_bid_change_pct??"0")}" data-inv="${esc(d.inventory_warning||"")}" data-old-bid="${esc(d.current_bid??"")}" data-new-bid="${esc(d.proposed_bid??"")}"`;
-            opHtml = `<div class="action-row"><button class="btn btn-sm btn-approve" data-act="${act}" ${attrs}>${lbl}</button><button class="btn btn-sm btn-reject" data-act="reject" ${attrs}>驳回并保护</button><button class="btn btn-sm" data-act="skip" ${attrs}>⏭ 跳过</button></div>`;
+            opHtml = `<div class="action-row"><button class="btn btn-sm btn-approve" data-act="${act}" ${attrs}>${lbl}</button><button class="btn btn-sm btn-reject" data-act="reject" ${attrs}>驳回并保护</button><button class="btn btn-sm" data-act="skip" ${attrs}>跳过</button></div>`;
           }
         }
         return `<tr class="${h ? "row-handled" : ""}">
-          <td><div class="term-main">${esc(d.customer_search_term)}</div>${d.search_term_zh_translation?`<div class="term-zh">直译：${esc(d.search_term_zh_translation)}</div>`:""}${d.attribution_trap_warning?'<div><span class="tag tag-blue">🛡️ 近72h归因保护</span></div>':""}${d.inventory_warning?`<div><span class="tag tag-orange">⚠️ ${esc(d.inventory_warning)}</span></div>`:""}</td>
+          <td><div class="term-main">${esc(d.customer_search_term)}</div>${d.search_term_zh_translation?`<div class="term-zh">直译：${esc(d.search_term_zh_translation)}</div>`:""}${d.attribution_trap_warning?'<div><span class="tag tag-blue">近72h归因保护</span></div>':""}${d.inventory_warning?`<div><span class="tag tag-orange">${esc(d.inventory_warning)}</span></div>`:""}</td>
           <td><div><strong>${esc(d.asin||"-")}</strong></div><div class="term-meta">${esc(d.campaign_name)}</div></td>
           <td><div>花费 <strong>${esc(d.spend)} ${esc(d.currency)}</strong></div><div class="term-meta">点击 ${d.clicks} · 订单 ${d.orders_7d} · ACOS ${d.acos_pct!=null?`${d.acos_pct}%`:"0单"}</div>${d.current_bid?`<div class="term-meta">当前出价 ${d.current_bid} → 建议 ${d.proposed_bid||"-"}</div>`:""}</td>
           <td><span class="tag ${tagCls[d.decision]||"tag-grey"}">${esc(d.decision)}</span></td>
@@ -1098,28 +1079,28 @@
       renderPager($("decision-pagination"), totalRows, state.tablePage, ITEMS_PAGE_SIZE);
     }
 
-    async function runInspection(pushFeishu = false) {
+    async function runInspection() {
       const site = $("site-select").value, storeId = currentStore(), source = $("source-select").value, lookbackDays = Number($("lookback-days-select")?.value || 14), useLlm = $("use-llm-checkbox").checked;
       const btn = $("btn-run");
-      btn.disabled = true; btn.textContent = "⏳ 正在巡检分析...";
+      btn.disabled = true; btn.textContent = "正在巡检分析...";
       try {
         if (source === "upload") {
           if (!state.selectedFile) { showToast("请先选择或拖拽搜索词报表文件", "warning"); return; }
           const fd = new FormData();
           fd.append("file", state.selectedFile); fd.append("site", site); fd.append("store_id", storeId); fd.append("lookback_days", String(lookbackDays)); fd.append("use_llm", String(useLlm));
-          fd.append("push_feishu", String(pushFeishu)); fd.append("dry_run", pushFeishu ? "false" : "true");
+          fd.append("dry_run", "true");
           state.report = await apiJson("/inspect/upload", { method: "POST", body: fd });
         } else {
           state.report = await apiJson("/inspect/erp", {
             method: "POST", headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ site, store_id: storeId, erp_mode: source, lookback_days: lookbackDays, use_llm: useLlm, push_feishu: pushFeishu, dry_run: !pushFeishu }),
+            body: JSON.stringify({ site, store_id: storeId, erp_mode: source, lookback_days: lookbackDays, use_llm: useLlm, dry_run: true }),
           });
         }
         state.tablePage = 1;
         state.handledItems = {};
         state.approvedNgramDrafts = {};
         renderSummary(); renderTable();
-        showToast(pushFeishu ? `已完成【${site}站】巡检并推送飞书卡片！` : `已完成【${site}站】巡检分析！`, "success");
+        showToast(`已完成【${site}站】巡检分析！`, "success");
       } catch (err) { showToast(err.message || "巡检失败", "error"); }
       finally { btn.disabled = false; btn.textContent = "▶ 开始巡检"; }
     }
@@ -1320,7 +1301,6 @@
       t.classList.add("active");
       $(t.dataset.st).classList.add("active");
       if (t.dataset.st === "st-schedule") { loadSchedule(); loadSystemDiagnostics(); }
-      if (t.dataset.st === "st-routing") loadRoutingAndSso();
       if (t.dataset.st === "st-rbac") loadPermissions();
       if (t.dataset.st === "st-badcases") loadBadCases();
       if (t.dataset.st === "st-cards") loadProductCards();
@@ -1379,29 +1359,12 @@
           body: JSON.stringify({
             enabled: $("sch-enabled").checked, run_time: $("sch-time").value.trim(),
             timezone: $("sch-tz").value, sites, erp_mode: $("sch-erp-mode").value,
-            use_llm: $("sch-use-llm").checked, live_push: $("sch-live-push").checked, updated_by: currentOp(),
+            use_llm: $("sch-use-llm").checked, updated_by: currentOp(),
           }),
         });
         showToast("每日定时调度设置已保存", "success");
         loadSystemDiagnostics();
       } catch (err) { showToast(err.message || "保存调度设置失败", "error"); }
-    });
-
-    $("btn-save-routing").addEventListener("click", async () => {
-      try {
-        await apiJson("/enterprise/routing", {
-          method: "POST", headers: { "Content-Type": "application/json", "X-Operator-Role": currentRole() },
-          body: JSON.stringify({ store_id: $("rt-store").value||"default", site: $("rt-site").value, scope_key: $("rt-scope").value||"*", owner_name: $("rt-owner").value||"值班运营", owner_open_id: $("rt-openid").value||"", feishu_chat_id: $("rt-chatid").value||"" }),
-        });
-        showToast("飞书分群路由规则已保存", "success"); loadRoutingAndSso();
-      } catch (err) { showToast(err.message || "保存路由失败", "error"); }
-    });
-
-    $("routing-tbody").addEventListener("click", async (e) => {
-      const btn = e.target.closest("button[data-rt-del]");
-      if (!btn) return;
-      try { await apiJson(`/enterprise/routing/${btn.dataset.rtDel}`, { method: "DELETE" }); showToast("已删除路由规则", "success"); loadRoutingAndSso(); }
-      catch (err) { showToast(err.message || "删除路由失败", "error"); }
     });
 
     $("btn-save-perm").addEventListener("click", async () => {
@@ -1494,6 +1457,15 @@
       } catch (err) { showToast(err.message || "删除属性卡失败", "error"); }
     });
 
+    ["sites", "top", "batches", "ops"].forEach((key) => {
+      $(`rv-${key}-pagination`)?.addEventListener("click", (e) => {
+        const btn = e.target.closest("button[data-page]");
+        if (!btn || btn.disabled) return;
+        state.rvPages[key] = Number(btn.dataset.page) || 1;
+        renderReviewPanel(key);
+      });
+    });
+
     $("btn-refresh-badcases").addEventListener("click", loadBadCases);
     $("btn-download-badcases").addEventListener("click", async () => {
       try {
@@ -1524,39 +1496,7 @@
     uz.addEventListener("drop", (e) => { e.preventDefault(); uz.classList.remove("dragover"); if (e.dataTransfer.files?.[0]) { state.selectedFile = e.dataTransfer.files[0]; $("upload-label").textContent = `已选择文件：${state.selectedFile.name}`; } });
     fi.addEventListener("change", () => { if (fi.files?.[0]) { state.selectedFile = fi.files[0]; $("upload-label").textContent = `已选择文件：${state.selectedFile.name}`; } });
 
-    let pushMode = "single";
     $("btn-run").addEventListener("click", () => runInspection(false));
-    $("btn-push-feishu").addEventListener("click", () => { pushMode = "single"; $("feishu-modal-text").textContent = `即将把【${$("site-select").value}站】本次巡检结果以可交互审批卡片发送到目标飞书群，请确认。`; $("feishu-modal").classList.add("open"); });
-    $("btn-push-all-feishu").addEventListener("click", () => { pushMode = "all"; $("feishu-modal-text").textContent = "即将巡检 US / DE / JP 全站点，并合并为一张可折叠展开的飞书汇总审批卡片发送到推送群，请确认。"; $("feishu-modal").classList.add("open"); });
-    $("modal-cancel").addEventListener("click", () => $("feishu-modal").classList.remove("open"));
-    $("modal-confirm").addEventListener("click", async () => {
-      $("feishu-modal").classList.remove("open");
-      if (pushMode !== "all") {
-        const cardId = state.report?.summary?.card_id || "";
-        if (!cardId) { await runInspection(true); return; }
-        const btn = $("btn-push-feishu");
-        btn.disabled = true; btn.textContent = "⏳ 正在推送卡片...";
-        try {
-          const res = await apiJson("/feishu/push-card", {
-            method: "POST", headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ card_id: cardId, store_id: state.report?.summary?.store_id || currentStore(), dry_run: false }),
-          });
-          showToast(`已基于当前快照推送飞书卡片（保留 ${res.preserved_state_count ?? 0} 条已审状态，未重跑 LLM）！`, "success");
-        } catch (err) { showToast(err.message || "推送飞书卡片失败", "error"); }
-        finally { btn.disabled = false; btn.textContent = "📨 推送飞书群卡片"; }
-        return;
-      }
-      const btn = $("btn-push-all-feishu"), src = $("source-select").value;
-      btn.disabled = true; btn.textContent = "⏳ 正在推送全站点...";
-      try {
-        await apiJson("/feishu/push-all-sites", {
-          method: "POST", headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ sites: ["US","DE","JP"], store_id: currentStore(), erp_mode: src==="upload"?"live":src, use_llm: $("use-llm-checkbox").checked, dry_run: false, fallback_to_mock: true }),
-        });
-        showToast("已推送 US / DE / JP 全站点折叠汇总卡片到飞书群！", "success");
-      } catch (err) { showToast(err.message || "全站点推送失败", "error"); }
-      finally { btn.disabled = false; btn.textContent = "🗂️ 推送全站点折叠卡片"; }
-    });
     $("tabs").addEventListener("click", (e) => {
       const t = e.target.closest("#tabs .tab");
       if (!t) return;
@@ -1645,13 +1585,13 @@
       document.documentElement.setAttribute("data-theme", next);
       try { localStorage.setItem("fde_toolbox_theme", next); } catch {}
       const b = document.getElementById("theme-toggle-btn");
-      if (b) b.textContent = next === "dark" ? "☀️ 切回白底" : "🌙 切换黑底";
+      if (b) b.textContent = next === "dark" ? "切回白底" : "切换黑底";
     }
     (() => {
       const t = localStorage.getItem("fde_toolbox_theme") === "dark" ? "dark" : "light";
       document.documentElement.setAttribute("data-theme", t);
       const b = document.getElementById("theme-toggle-btn");
-      if (b) b.textContent = t === "dark" ? "☀️ 切回白底" : "🌙 切换黑底";
+      if (b) b.textContent = t === "dark" ? "切回白底" : "切换黑底";
     })();
     handleFeishuSsoCallback().finally(() => { loadIdentityContext(); checkHealth(); loadStrategy(); loadEscalations(); loadRecentLogs(); });
   </script>

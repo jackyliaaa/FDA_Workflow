@@ -11,7 +11,7 @@ from typing import Any, Literal
 from zoneinfo import ZoneInfo
 
 from agents.ad_neg_keywords.db import PpcEnterpriseDB
-from agents.ad_neg_keywords.enterprise_service import get_strategy_config, resolve_feishu_route
+from agents.ad_neg_keywords.enterprise_service import get_strategy_config
 from agents.ad_neg_keywords.execution_guard import (
     evaluate_circuit_breaker,
     execute_approved_action,
@@ -20,11 +20,7 @@ from agents.ad_neg_keywords.execution_guard import (
 from shared.config import get_settings
 from shared.erp_clients.lingxing_client import LingxingAdsClient
 from shared.feishu_push.app_bot import FeishuAppBot
-from shared.feishu_push.cards import (
-    build_escalation_feishu_card,
-    build_multi_site_ppc_card,
-    build_ppc_inspection_card,
-)
+from shared.feishu_push.cards import build_escalation_feishu_card
 
 WORKSPACE_ROOT = Path(__file__).resolve().parent.parent.parent
 DEFAULT_LOGS_DIR = WORKSPACE_ROOT / "logs"
@@ -137,25 +133,6 @@ def _resolve_site_currency(site: str, card_kwargs: dict[str, Any]) -> str:
     return str(card_kwargs.get("currency") or "USD")
 
 
-def _rebuild_card_from_snapshot(
-    card_kwargs: dict[str, Any],
-    item_states: dict[str, dict[str, str]],
-    expanded_site: str | None = None,
-) -> dict[str, Any]:
-    if card_kwargs.get("card_type") == "multi_site" or "site_sections" in card_kwargs:
-        return build_multi_site_ppc_card(
-            site_sections=card_kwargs["site_sections"],
-            reference_date=str(card_kwargs.get("reference_date") or ""),
-            card_id=str(card_kwargs.get("card_id") or ""),
-            dry_run=bool(card_kwargs.get("dry_run", True)),
-            item_states=item_states,
-            expanded_sites={expanded_site} if expanded_site else None,
-        )
-    return build_ppc_inspection_card(
-        **{k: v for k, v in card_kwargs.items() if k != "store_id"}, item_states=item_states
-    )
-
-
 def _action_feedback(
     action: str, search_term: str, dry_run: bool, *, action_value: dict[str, Any]
 ) -> tuple[str, str, str, dict[str, Any] | None]:
@@ -266,9 +243,11 @@ def execute_live_approved_action(
     reason: str = "企业工作台审批确认",
     site: str = "US",
     currency: str = "",
+    store_id: str = "",
     executor: Any = execute_approved_action,
 ) -> tuple[bool, dict[str, Any]]:
     """执行已批准动作的实盘 ERP 写入（支持多活动 N-gram 逐个提交）。"""
+    extra_kw = {"store_id": store_id} if (store_id and executor is execute_approved_action) else {}
     if action_category == "negative" and item_id.startswith("ngram_") and "," in campaign_id:
         camp_ids = [c.strip() for c in campaign_id.split(",") if c.strip()]
         receipts = [
@@ -285,6 +264,7 @@ def execute_live_approved_action(
                 site=site,
                 currency=currency,
                 dry_run=False,
+                **extra_kw,
             )
             for cid in camp_ids
         ]
@@ -303,6 +283,7 @@ def execute_live_approved_action(
         site=site,
         currency=currency,
         dry_run=False,
+        **extra_kw,
     )
     return bool(receipt.get("executed")), receipt
 
@@ -331,17 +312,7 @@ def resolve_escalation_manager(
             mgr_open_id = str(perm.get("open_id") or "").strip()
             break
 
-    _, owner_name, owner_oid = resolve_feishu_route(
-        site=site,
-        asins=[asin] if asin.strip() else [],
-        db=db,
-        default_chat_id="",
-        store_id=target_store,
-    )
-    if not mgr_name and owner_name:
-        mgr_name = owner_name.strip()
-    if not mgr_open_id and owner_oid:
-        mgr_open_id = owner_oid.strip()
+    _ = (site, asin)
     settings = get_settings()
     if not mgr_open_id and settings.ppc_default_manager_open_id.strip():
         mgr_open_id = settings.ppc_default_manager_open_id.strip()
@@ -552,12 +523,9 @@ def _process_card_action_internal(
 
     clicked_site = _resolve_clicked_site(action_value, item_id, snap["card_kwargs"])
     if item_id in snap.get("item_states", {}):
-        rebuilt = _rebuild_card_from_snapshot(
-            snap["card_kwargs"], snap["item_states"], expanded_site=clicked_site
-        )
         return (
             {"type": "warning", "content": f"「{search_term}」已处理过，无需重复点击"},
-            rebuilt,
+            None,
             None,
             "duplicate",
         )
@@ -652,17 +620,9 @@ def _process_card_action_internal(
         },
     )
     if updated is None:
-        again = dec_store.get_card_snapshot(card_id)
-        rebuilt_again = (
-            _rebuild_card_from_snapshot(
-                again["card_kwargs"], again.get("item_states", {}), expanded_site=clicked_site
-            )
-            if again
-            else None
-        )
         return (
             {"type": "warning", "content": f"「{search_term}」已处理过，无需重复点击"},
-            rebuilt_again,
+            None,
             None,
             "duplicate",
         )
@@ -712,98 +672,7 @@ def _process_card_action_internal(
         },
         now=current,
     )
-    rebuilt_card = _rebuild_card_from_snapshot(
-        updated["card_kwargs"], updated["item_states"], expanded_site=site
-    )
-    return ({"type": toast_type, "content": toast_msg}, rebuilt_card, dec_id, exec_status)
-
-
-def process_card_action(
-    *,
-    action_value: dict[str, Any],
-    operator_name: str,
-    operator_open_id: str = "",
-    store: DecisionStore | None = None,
-    erp_client: LingxingAdsClient | None = None,
-    dry_run: bool = True,
-    now: datetime | None = None,
-) -> tuple[dict[str, str], dict[str, Any] | None]:
-    """处理飞书卡片按钮点击回调，返回 (toast_info, updated_card_payload)。"""
-    dec_store = store or DecisionStore()
-    act = str(action_value.get("action") or "").strip()
-    if act in {"escalation_approve", "escalation_reject"}:
-        esc_id = int(str(action_value.get("escalation_id") or "0") or 0)
-        eff_role = "operator" if get_settings().app_env == "production" else "manager"
-        if operator_open_id.strip():
-            perm = dec_store.db.get_user_permission(operator_open_id.strip())
-            if perm is not None:
-                eff_role = str(perm.get("role") or eff_role)
-        try:
-            rv = review_escalation(
-                dec_store,
-                escalation_id=esc_id,
-                decision="approve" if act == "escalation_approve" else "reject",
-                reviewer_name=operator_name or "广告主管",
-                reviewer_role=eff_role,
-                dry_run=dry_run,
-                erp_client=erp_client,
-                now=now,
-            )
-            updated_card = (
-                build_escalation_feishu_card(rv["escalation"])
-                if rv.get("escalation")
-                else None
-            )
-            return {"type": "success", "content": str(rv["message"])}, updated_card
-        except (PermissionError, ValueError) as exc:
-            return {"type": "error", "content": str(exc)}, None
-
-    toast, rebuilt, dec_id, _ = _process_card_action_internal(
-        action_value=action_value,
-        operator_name=operator_name,
-        operator_open_id=operator_open_id,
-        store=dec_store,
-        dry_run=dry_run,
-        now=now,
-    )
-    if not dry_run and act in _APPROVE_ACTIONS and dec_id is not None:
-        settings = get_settings()
-        cli = erp_client or LingxingAdsClient(
-            base_url=settings.erp_base_url,
-            app_id=settings.erp_app_id,
-            app_secret=settings.erp_app_secret,
-            mode="live",
-        )
-        orig = dec_store.db.get_decision(dec_id)
-        if orig is not None:
-            try:
-                raw_nb = str(orig.get("new_bid") or "").strip()
-                exec_ok, receipt = execute_live_approved_action(
-                    cli,
-                    action_category=str(orig.get("action_category") or "negative"),
-                    item_id=str(orig.get("item_id") or ""),
-                    campaign_id=str(orig.get("campaign_id") or ""),
-                    search_term=str(orig.get("search_term") or ""),
-                    match_type=str(orig.get("match_type") or "NEGATIVE_EXACT"),
-                    ad_group_id=str(orig.get("ad_group_id") or ""),
-                    target_id=str(orig.get("target_id") or ""),
-                    new_bid=_to_decimal(raw_nb) if raw_nb else None,
-                    reason=str(orig.get("reason_note") or "飞书卡片审批确认"),
-                    site=str(orig.get("site") or "US"),
-                    currency=str(orig.get("currency") or ""),
-                )
-                dec_store.db.update_decision_execution(
-                    dec_id,
-                    executed=exec_ok,
-                    execution_status="executed" if exec_ok else "pending_manual",
-                    erp_receipt=receipt,
-                )
-            except Exception as exc:
-                dec_store.db.update_decision_execution(
-                    dec_id, executed=False, execution_status="failed", execution_error=str(exc)
-                )
-                toast = {"type": "error", "content": f"审批已记录但 ERP 写入失败：{exc}"}
-    return toast, rebuilt
+    return ({"type": toast_type, "content": toast_msg}, None, dec_id, exec_status)
 
 
 def record_web_decision(
@@ -858,7 +727,7 @@ def record_web_decision(
     }
     snap = dec_store.get_card_snapshot(card_id) if card_id else None
     if card_id and snap is not None:
-        toast, rebuilt_card, dec_id, exec_status = _process_card_action_internal(
+        toast, _, dec_id, exec_status = _process_card_action_internal(
             action_value=action_value,
             operator_name=operator_name,
             operator_role=operator_role,
@@ -867,17 +736,7 @@ def record_web_decision(
             dry_run=dry_run,
             now=current,
         )
-        feishu_synced = False
-        msg_id = str(snap.get("feishu_message_id") or "").strip()
-        if sync_feishu_card and msg_id and rebuilt_card is not None and dec_id is not None:
-            try:
-                settings = get_settings()
-                bot = get_feishu_app_bot(settings.feishu_app_id, settings.feishu_app_secret)
-                feishu_synced = bool(
-                    bot.patch_card(msg_id, rebuilt_card, dry_run=False).get("patched")
-                )
-            except Exception:
-                feishu_synced = False
+        _ = sync_feishu_card
         return {
             "decision_id": dec_id,
             "toast_type": toast["type"],
@@ -887,7 +746,7 @@ def record_web_decision(
             "dry_run": dry_run,
             "handled_at": handled_at,
             "execution_status": exec_status,
-            "feishu_synced": feishu_synced,
+            "feishu_synced": False,
         }
 
     toast_type, toast_content, exec_status, exec_res = _action_feedback(
@@ -972,19 +831,7 @@ def _sync_rollback_side_effects(
     card_id = str(orig.get("card_id") or "").strip()
     item_id = str(orig.get("item_id") or "").strip()
     if card_id and item_id and card_id != "web_session":
-        updated = dec_store.db.remove_card_item_state(card_id, item_id)
-        if updated and str(updated.get("feishu_message_id") or "").strip():
-            try:
-                settings = get_settings()
-                bot = get_feishu_app_bot(settings.feishu_app_id, settings.feishu_app_secret)
-                rebuilt = _rebuild_card_from_snapshot(
-                    updated["card_kwargs"],
-                    updated["item_states"],
-                    expanded_site=str(orig.get("site") or "US"),
-                )
-                bot.patch_card(str(updated["feishu_message_id"]), rebuilt, dry_run=False)
-            except Exception:
-                pass
+        dec_store.db.remove_card_item_state(card_id, item_id)
     if str(orig.get("action") or "") == "reject":
         dec_store.db.remove_active_whitelist_by_term(
             store_id=str(orig.get("store_id") or "default"),
@@ -1069,6 +916,7 @@ def rollback_decision(
                         reason=f"运营 {operator_name} 撤销审批 #{decision_id}",
                         site=str(orig.get("site") or "US"),
                         currency=str(orig.get("currency") or ""),
+                        store_id=str(orig.get("store_id") or ""),
                         dry_run=False,
                     )
                     for cid in target_cmps

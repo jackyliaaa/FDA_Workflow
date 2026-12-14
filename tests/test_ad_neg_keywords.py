@@ -12,7 +12,7 @@ import yaml
 from fastapi.testclient import TestClient
 
 from agents.ad_neg_keywords.daily_job import run_daily_inspection
-from agents.ad_neg_keywords.decision_store import DecisionStore, process_card_action
+from agents.ad_neg_keywords.decision_store import DecisionStore, record_web_decision
 from agents.ad_neg_keywords.engine import aggregate_search_terms, prefilter_and_bucket
 from agents.ad_neg_keywords.models import (
     AggregatedSearchTerm,
@@ -35,7 +35,6 @@ from agents.ad_neg_keywords.semantic_classifier import SearchTermSemanticClassif
 from shared.api_entry import app
 from shared.config import WorkspaceSettings
 from shared.excel_parsers import parse_search_term_report
-from shared.feishu_push import build_multi_site_ppc_card, count_card_components
 
 AGENT_DIR = Path(__file__).resolve().parent.parent / "agents" / "ad_neg_keywords"
 SAMPLES_DIR = AGENT_DIR / "evals" / "samples"
@@ -141,7 +140,6 @@ def test_fastapi_upload_erp_bulk_and_dry_run_apply() -> None:
             "attribution_delay_days": "3",
             "reference_date": "2026-12-10",
             "use_llm": "false",
-            "push_feishu": "true",
             "dry_run": "true",
         },
         files={"file": ("de_report.csv", de_bytes, "text/csv")},
@@ -150,8 +148,7 @@ def test_fastapi_upload_erp_bulk_and_dry_run_apply() -> None:
     body_up = resp_up.json()
     assert body_up["summary"]["site"] == "DE"
     assert body_up["summary"]["data_source"] == "offline_upload"
-    assert body_up["feishu_push_result"]["dry_run"] is True
-    assert body_up["feishu_push_result"]["sent"] is False
+    assert body_up["feishu_push_result"] is None
 
     # 2. Mock ERP 入口（日本站）
     resp_erp = client.post(
@@ -244,21 +241,18 @@ def test_dify_unified_endpoint_erp_and_offline_csv() -> None:
 
 
 def test_daily_job_dry_run_outputs_files(tmp_path: Path) -> None:
-    """验证交付 A daily_job.py 在 dry_run=True 下正确落盘 Bulk CSV 与 JSON 报告。"""
+    """验证交付 A daily_job.py 正确落盘 Bulk CSV 与 JSON 报告，且不外发飞书群消息。"""
     results = run_daily_inspection(
         sites=["US"],
         erp_mode="mock",
         reference_date=date(2026, 12, 10),
         use_llm=False,
-        push_feishu=True,
-        live_push=False,
         output_dir=tmp_path,
     )
     assert len(results) == 1
     item = results[0]
     assert item["status"] == "ok"
-    assert item["feishu_push_result"]["dry_run"] is True
-    assert item["feishu_push_result"]["sent"] is False
+    assert item["feishu_push_result"] is None
     assert (tmp_path / "bulk_draft_US.csv").exists()
     assert (tmp_path / "inspection_report_US.json").exists()
 
@@ -295,7 +289,6 @@ def test_scheduler_idempotency_prevents_duplicate_same_day(tmp_path: Path) -> No
     settings = WorkspaceSettings(
         ppc_daily_sites="US,DE",
         ppc_daily_timezone="Asia/Shanghai",
-        ppc_daily_live_push=False,
     )
     lock_file = tmp_path / ".scheduler_last_run.json"
     now_dt = datetime(2026, 12, 11, 8, 30, tzinfo=ZoneInfo("Asia/Shanghai"))
@@ -415,51 +408,43 @@ def test_decision_store_approve_reject_skip_and_dedup(tmp_path: Path) -> None:
     store.save_card_snapshot(card_id, card_kwargs)
 
     # 1. approve (dry_run=True)
-    toast1, upd1 = process_card_action(
-        action_value={
-            "action": "approve",
-            "card_id": card_id,
-            "item_id": "neg_01",
-            "search_term": "wired headphones 3.5mm jack",
-            "match_type": "NEGATIVE_EXACT",
-            "campaign_id": "CMP-1",
-        },
+    res1 = record_web_decision(
+        action="approve",
+        card_id=card_id,
+        item_id="neg_01",
+        search_term="wired headphones 3.5mm jack",
+        match_type="NEGATIVE_EXACT",
+        campaign_id="CMP-1",
         operator_name="运营A",
         store=store,
         dry_run=True,
     )
-    assert toast1["type"] == "success"
-    assert "DRY-RUN" in toast1["content"]
-    assert upd1 is not None
+    assert res1["toast_type"] == "success"
+    assert "DRY-RUN" in res1["toast_content"]
 
     # 2. 重复点击 neg_01 被防重拦截
-    toast_dup, _ = process_card_action(
-        action_value={
-            "action": "approve",
-            "card_id": card_id,
-            "item_id": "neg_01",
-            "search_term": "wired headphones 3.5mm jack",
-        },
+    res_dup = record_web_decision(
+        action="approve",
+        card_id=card_id,
+        item_id="neg_01",
+        search_term="wired headphones 3.5mm jack",
         operator_name="运营A",
         store=store,
         dry_run=True,
     )
-    assert toast_dup["type"] == "warning"
+    assert res_dup["toast_type"] == "warning"
 
     # 3. reject neg_02 写入白名单
-    toast2, upd2 = process_card_action(
-        action_value={
-            "action": "reject",
-            "card_id": card_id,
-            "item_id": "neg_02",
-            "search_term": "ipad keyboard case",
-        },
+    res2 = record_web_decision(
+        action="reject",
+        card_id=card_id,
+        item_id="neg_02",
+        search_term="ipad keyboard case",
         operator_name="运营B",
         store=store,
         dry_run=True,
     )
-    assert toast2["type"] == "info"
-    assert upd2 is not None
+    assert res2["toast_type"] == "info"
     assert store.decisions_log_path.exists()
     assert store.whitelist_path.exists()
     assert len(store.decisions_log_path.read_text(encoding="utf-8").splitlines()) == 2
@@ -473,7 +458,7 @@ def test_enterprise_frontend_homepage_serves_chinese_ui() -> None:
         assert resp.status_code == 200
         assert "text/html" in resp.headers.get("content-type", "")
         html = resp.text
-        assert "跨境 AI 工具箱" in html
+        assert "跨境电商 AI agent" in html
         assert '<h1 class="page-title">PPC 搜索词巡检</h1>' in html
         assert 'href="/fba-stock-alert"' in html
         assert "确认否词" in html
@@ -541,272 +526,18 @@ def test_web_decision_action_and_recent_logs(tmp_path: Path, monkeypatch: object
         mp.undo()
 
 
-def _iter_card_nodes(node: object):
-    if isinstance(node, dict):
-        yield node
-        for v in node.values():
-            yield from _iter_card_nodes(v)
-    elif isinstance(node, list):
-        for item in node:
-            yield from _iter_card_nodes(item)
-
-
-def test_multi_site_collapsible_card_structure_and_limits() -> None:
-    """验证多站点折叠卡片符合 Feishu Card 2.0 规范（默认收起、<=190 组件、<28KB）。"""
-    import json
-
-    sections = []
-    for site, currency in [("US", "USD"), ("DE", "EUR"), ("JP", "JPY")]:
-        sections.append(
-            {
-                "site": site,
-                "currency": currency,
-                "reference_date": "2026-12-10",
-                "cutoff_date": "2026-12-07",
-                "data_source": "erp_live",
-                "total_settled_spend": "320.50",
-                "total_settled_orders": 12,
-                "overall_acos_pct": "24.5%",
-                "bulk_draft_count": 8,
-                "negative_items": [
-                    {
-                        "item_id": f"{site}::neg_{i:02d}",
-                        "term": f"{site.lower()} bad term {i}",
-                        "zh": f"{site} 测试词 {i}",
-                        "decision": "精准否定",
-                        "spend": "35.00",
-                        "clicks": "25",
-                        "orders": "0",
-                        "reason": "不兼容，直接否",
-                    }
-                    for i in range(1, 7)
-                ],
-                "bid_down_items": [
-                    {
-                        "item_id": f"{site}::bid_01",
-                        "term": f"{site.lower()} high acos",
-                        "decision": "降价观察",
-                        "spend": "42.00",
-                        "clicks": "18",
-                        "orders": "1",
-                        "acos": "65.0%",
-                        "reason": "高ACOS先降价",
-                    }
-                ],
-                "harvest_items": [
-                    {
-                        "item_id": f"{site}::harv_01",
-                        "term": f"{site.lower()} winner",
-                        "decision": "提词拓词",
-                        "spend": "15.00",
-                        "clicks": "12",
-                        "orders": "5",
-                        "acos": "11.0%",
-                        "reason": "高转化建议提词",
-                    }
-                ],
-                "protected_items": [{"term": f"{site.lower()} protected"}],
-                "ngram_findings": [{"ngram": "bad", "n": "1", "term_count": "2", "spend": "20.00"}],
-                "inventory_alerts": [
-                    {"asin": "B09X8899AA", "sku": "CB-1", "warning": "FBA仅剩14件"}
-                ],
-            }
-        )
-
-    payload = build_multi_site_ppc_card(
-        site_sections=sections,
-        reference_date="2026-12-10",
-        card_id="ppc_ALL_2026-12-10_test01",
-        dry_run=True,
-    )
-    card = payload["card"]
-    assert card["schema"] == "2.0"
-
-    panels = [n for n in card["body"]["elements"] if n.get("tag") == "collapsible_panel"]
-    assert [p["element_id"] for p in panels] == ["panel_us", "panel_de", "panel_jp"]
-    assert all(p["expanded"] is False for p in panels)
-
-    comp_count = count_card_components(card)
-    assert comp_count <= 190
-    byte_len = len(json.dumps(payload, ensure_ascii=False).encode("utf-8"))
-    assert byte_len < 28000
-
-    for node in _iter_card_nodes(card):
-        if node.get("tag") in {"column_set", "column"}:
-            assert "padding" not in node
-        if node.get("tag") == "collapsible_panel":
-            assert "background_color" not in node
-        if node.get("tag") == "markdown":
-            assert "`" not in node.get("content", "")
-
-
-def test_multi_site_card_callback_keeps_clicked_site_expanded(tmp_path: Path) -> None:
-    """点击某站点按钮后，回调应按站点记账且仅保持被点击站点面板展开。"""
-    store = DecisionStore(base_dir=tmp_path)
-    card_id = "ppc_ALL_2026-12-10_cb01"
-    card_kwargs = {
-        "card_type": "multi_site",
-        "site": "ALL",
-        "reference_date": "2026-12-10",
-        "card_id": card_id,
-        "dry_run": True,
-        "site_sections": [
-            {
-                "site": "US",
-                "currency": "USD",
-                "reference_date": "2026-12-10",
-                "cutoff_date": "2026-12-07",
-                "total_settled_spend": "100.00",
-                "total_settled_orders": 5,
-                "overall_acos_pct": "20%",
-                "bulk_draft_count": 1,
-                "negative_items": [
-                    {
-                        "item_id": "US::neg_01",
-                        "term": "wired headphones 3.5mm jack",
-                        "decision": "精准否定",
-                        "spend": "44.80",
-                        "clicks": "32",
-                        "orders": "0",
-                        "reason": "无线不兼容",
-                    }
-                ],
-                "bid_down_items": [],
-                "harvest_items": [],
-            },
-            {
-                "site": "DE",
-                "currency": "EUR",
-                "reference_date": "2026-12-10",
-                "cutoff_date": "2026-12-07",
-                "total_settled_spend": "80.00",
-                "total_settled_orders": 2,
-                "overall_acos_pct": "35%",
-                "bulk_draft_count": 1,
-                "negative_items": [],
-                "bid_down_items": [
-                    {
-                        "item_id": "DE::bid_01",
-                        "term": "futterautomat hund",
-                        "decision": "降价观察",
-                        "spend": "26.40",
-                        "clicks": "22",
-                        "orders": "1",
-                        "acos": "58%",
-                        "reason": "高ACOS先降价",
-                    }
-                ],
-                "harvest_items": [],
-            },
-            {
-                "site": "JP",
-                "currency": "JPY",
-                "reference_date": "2026-12-10",
-                "cutoff_date": "2026-12-07",
-                "total_settled_spend": "1200",
-                "total_settled_orders": 3,
-                "overall_acos_pct": "18%",
-                "bulk_draft_count": 0,
-                "negative_items": [],
-                "bid_down_items": [],
-                "harvest_items": [],
-            },
-        ],
-    }
-    store.save_card_snapshot(card_id, card_kwargs)
-
-    # 1. 点击 US 否词确认
-    toast_us, card_us = process_card_action(
-        action_value={
-            "action": "approve",
-            "site": "US",
-            "card_id": card_id,
-            "item_id": "US::neg_01",
-            "search_term": "wired headphones 3.5mm jack",
-            "spend": "44.80",
-        },
-        operator_name="运营A",
-        store=store,
-        dry_run=True,
-    )
-    assert toast_us["type"] == "success"
-    assert card_us is not None
-    panels_us = {
-        p["element_id"]: p["expanded"]
-        for p in card_us["card"]["body"]["elements"]
-        if p.get("tag") == "collapsible_panel"
-    }
-    assert panels_us == {"panel_us": True, "panel_de": False, "panel_jp": False}
-
-    # 2. 重复点击 US::neg_01 被拦截
-    toast_dup, _ = process_card_action(
-        action_value={
-            "action": "approve",
-            "site": "US",
-            "card_id": card_id,
-            "item_id": "US::neg_01",
-            "search_term": "wired headphones 3.5mm jack",
-        },
-        operator_name="运营A",
-        store=store,
-        dry_run=True,
-    )
-    assert toast_dup["type"] == "warning"
-
-    # 3. 点击 DE 降价驳回，且 DE 面板保持展开
-    toast_de, card_de = process_card_action(
-        action_value={
-            "action": "reject",
-            "site": "DE",
-            "card_id": card_id,
-            "item_id": "DE::bid_01",
-            "search_term": "futterautomat hund",
-            "spend": "26.40",
-        },
-        operator_name="运营B",
-        store=store,
-        dry_run=True,
-    )
-    assert toast_de["type"] == "info"
-    assert card_de is not None
-    panels_de = {
-        p["element_id"]: p["expanded"]
-        for p in card_de["card"]["body"]["elements"]
-        if p.get("tag") == "collapsible_panel"
-    }
-    assert panels_de == {"panel_us": False, "panel_de": True, "panel_jp": False}
-
-    recent = store.list_recent_decisions(limit=5)
-    assert recent[0]["site"] == "DE"
-    assert recent[0]["currency"] == "EUR"
-    assert recent[0]["action_category"] == "bid_down"
-    assert recent[1]["site"] == "US"
-    assert recent[1]["currency"] == "USD"
-
-
-def test_fastapi_push_all_sites_dry_run() -> None:
-    """验证 POST /feishu/push-all-sites 在 Mock + dry_run 下生成 3 站点折叠卡片。"""
-    resp = client.post(
+def test_fastapi_push_all_sites_removed() -> None:
+    """验证 PPC 飞书推群接口 /feishu/push-all-sites 与 /feishu/push-card 已彻底移除（404）。"""
+    resp_all = client.post(
         "/api/v1/ad-neg-keywords/feishu/push-all-sites",
-        json={
-            "sites": ["US", "DE", "JP"],
-            "erp_mode": "mock",
-            "use_llm": False,
-            "dry_run": True,
-        },
+        json={"sites": ["US", "DE", "JP"], "erp_mode": "mock", "use_llm": False, "dry_run": True},
     )
-    assert resp.status_code == 200
-    body = resp.json()
-    assert body["sites"] == ["US", "DE", "JP"]
-    assert body["component_count"] <= 190
-    assert body["feishu_push_result"]["dry_run"] is True
-    panels = [
-        e
-        for e in body["feishu_preview"]["card"]["body"]["elements"]
-        if e.get("tag") == "collapsible_panel"
-    ]
-    assert [p["element_id"] for p in panels] == ["panel_us", "panel_de", "panel_jp"]
-    assert all(p["expanded"] is False for p in panels)
+    assert resp_all.status_code == 404
+    resp_card = client.post(
+        "/api/v1/ad-neg-keywords/feishu/push-card",
+        json={"card_id": "any", "store_id": "default", "dry_run": True},
+    )
+    assert resp_card.status_code == 404
 
 
 def test_semantic_classifier_normalizes_traditional_chinese_to_simplified(
@@ -893,59 +624,6 @@ def test_to_simplified_chinese_normalizes_traditional_and_jp_kanji() -> None:
         to_simplified_chinese("補聴器 高齢者 骨伝導 有線 交換 電車")
         == "补听器 高龄者 骨传导 有线 交换 电车"
     )
-
-
-def test_card_enforces_simplified_chinese_and_no_black_bg() -> None:
-    """验证飞书多站点折叠卡片输出严格简体中文、无黑色背景且无行内反引号。"""
-    import json
-
-    payload = build_multi_site_ppc_card(
-        site_sections=[
-            {
-                "site": "JP",
-                "currency": "JPY",
-                "reference_date": "2026-12-10",
-                "cutoff_date": "2026-12-07",
-                "data_source": "erp_mock",
-                "total_settled_spend": "3000",
-                "total_settled_orders": 0,
-                "overall_acos_pct": "N/A",
-                "bulk_draft_count": 1,
-                "negative_items": [
-                    {
-                        "item_id": "JP::neg_01",
-                        "term": "有線イヤホン 3.5mm",
-                        "zh": "有線耳機 3.5mm 保護殼",
-                        "decision": "精准否定",
-                        "spend": "3000",
-                        "clicks": "20",
-                        "orders": "0",
-                        "reason": "買家要3.5mm有線耳機，本品純無線不兼容",
-                    }
-                ],
-                "bid_down_items": [],
-                "harvest_items": [],
-                "protected_items": [{"term": "ワイヤレスイヤホン", "zh": "無線藍牙耳機"}],
-                "inventory_alerts": [
-                    {"asin": "B09X8899AA", "sku": "CB-1", "warning": "FBA僅剩14件，暫緩放量"}
-                ],
-            }
-        ],
-        reference_date="2026-12-10",
-        card_id="ppc_ALL_2026-12-10_zh01",
-        dry_run=True,
-    )
-    card = payload["card"]
-    panels = [e for e in card["body"]["elements"] if e.get("tag") == "collapsible_panel"]
-    assert len(panels) == 1
-    assert "background_color" not in panels[0]
-
-    serialized = json.dumps(card, ensure_ascii=False)
-    assert "有线耳机 3.5mm 保护壳" in serialized
-    assert "买家要3.5mm有线耳机，本品纯无线不兼容" in serialized
-    assert "无线蓝牙耳机" in serialized
-    assert "FBA仅剩14件，暂缓放量" in serialized
-    assert "`" not in serialized
 
 
 def test_workflow_uses_form_urlencoded_and_dify_upload_parity() -> None:

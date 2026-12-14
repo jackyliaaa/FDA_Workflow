@@ -49,7 +49,6 @@ from shared.excel_parsers.search_term_parser import (
     parse_search_term_report,
 )
 from shared.feishu_push.app_bot import FeishuAppBot
-from shared.feishu_push.cards import build_ppc_inspection_card
 
 client = TestClient(app)
 
@@ -752,13 +751,13 @@ def test_fix_12_multi_store_rbac_isolation_and_dify_hardening(
         == 403
     )
     assert (
-        client.get("/api/v1/ad-neg-keywords/enterprise/routing", headers=hdr_a).json()["count"] == 0
+        client.get("/api/v1/ad-neg-keywords/enterprise/routing", headers=hdr_a).status_code == 404
     )
     assert (
         client.delete(
             f"/api/v1/ad-neg-keywords/enterprise/routing/{rt_b}", headers=hdr_a
         ).status_code
-        == 403
+        == 404
     )
 
     # /inspect/dify 生产鉴权 + 未鉴权禁止 dry_run=False + Top 50 裁剪 + workflow.yml 对齐
@@ -969,27 +968,7 @@ def test_fix_14_csv_formula_roi_accuracy_feishu_push_card_and_frontend_fixes(
     # 30.00 (ngram) + 0.00 (earbuds for kids 被覆盖去重) + 20.00 (100 * 20%) = 50.00
     assert roi["estimated_saved_7d"] == "50.00"
 
-    # 3. 飞书卡片动态徽标：实盘模式不再硬编码 DRY-RUN
-    live_card = build_ppc_inspection_card(
-        site="US",
-        currency="USD",
-        reference_date="2026-12-10",
-        cutoff_date="2026-12-07",
-        total_settled_spend="50.00",
-        negative_items=[{"item_id": "neg_01", "term": "bad kw", "spend": "20.00"}],
-        bid_down_items=[],
-        harvest_items=[],
-        dry_run=False,
-        card_id="c_live",
-        item_states={
-            "neg_01": {"action": "approve", "operator": "组长", "dry_run": "0", "executed": "1"}
-        },
-    )
-    card_txt = str(live_card)
-    assert "实盘已执行" in card_txt
-    assert "已确认否词（组长） · DRY-RUN" not in card_txt
-
-    # 4. POST /feishu/push-card 保留已有审批状态不重跑 LLM
+    # 3. POST /feishu/push-card 已彻底移除（404），网页端审批仍正常保留状态且不触发 send_card
     monkeypatch.setattr(ds_mod, "DEFAULT_LOGS_DIR", tmp_path)
     sent_cards: list[dict[str, object]] = []
     monkeypatch.setattr(
@@ -1007,10 +986,10 @@ def test_fix_14_csv_formula_roi_accuracy_feishu_push_card_and_frontend_fixes(
             "store_id": "store_a",
             "erp_mode": "mock",
             "use_llm": False,
-            "push_feishu": False,
         },
     )
     assert r_insp.status_code == 200
+    assert r_insp.json()["feishu_push_result"] is None
     cid = r_insp.json()["summary"]["card_id"]
     first_neg = next(
         d for d in r_insp.json()["decisions"] if d["decision"] in {"精准否定", "词组否定"}
@@ -1032,11 +1011,10 @@ def test_fix_14_csv_formula_roi_accuracy_feishu_push_card_and_frontend_fixes(
         "/api/v1/ad-neg-keywords/feishu/push-card",
         json={"card_id": cid, "store_id": "store_a", "dry_run": True},
     )
-    assert r_push.status_code == 200
-    assert r_push.json()["preserved_state_count"] == 1
-    assert len(sent_cards) == 1
+    assert r_push.status_code == 404
+    assert len(sent_cards) == 0
 
-    # 5. 前端 index.html 关键修复核对
+    # 5. 前端 index.html 关键修复核对（含确认已清理飞书群推送残留）
     html = (
         Path(__file__).resolve().parent.parent / "agents" / "ad_neg_keywords" / "web" / "index.html"
     ).read_text(encoding="utf-8")
@@ -1044,9 +1022,10 @@ def test_fix_14_csv_formula_roi_accuracy_feishu_push_card_and_frontend_fixes(
     assert 'id="store-input"' in html
     assert '<option value="mock">' in html
     assert 'e.target.closest("#tabs .tab")' in html
-    assert 'apiJson("/feishu/push-card"' in html
     assert "${location.origin}${location.pathname}" in html
     assert 'apiJson(`/enterprise/roi?site=${encodeURIComponent(site)}`)' in html
+    assert "真实群推送" not in html
+    assert "push_feishu" not in html
 
 
 # =====================================================================
@@ -1568,17 +1547,18 @@ def test_fix_21_operator_escalation_auto_routes_to_manager_and_review(
     assert esc_row["feishu_chat_id"] == ""
     assert esc_row["feishu_notified"] == 0
 
-    # 6. 飞书卡片主管点击批准 -> 返回已回刷的绿色无按钮卡片，并将状态更新为 approved
-    from agents.ad_neg_keywords.decision_store import process_card_action
+    # 6. 主管批准二级审批转交单 -> 返回绿色私聊卡片并将状态更新为 approved
+    from agents.ad_neg_keywords.decision_store import review_escalation
+    from shared.feishu_push.cards import build_escalation_feishu_card
 
-    cb_toast, cb_card = process_card_action(
-        action_value={"action": "escalation_approve", "escalation_id": str(esc_id)},
-        operator_name="张主管",
-        operator_open_id="ou_mgr_lead",
-        store=store,
+    rv = review_escalation(
+        store,
+        escalation_id=esc_id,
+        decision="approve",
+        reviewer_name="张主管",
+        reviewer_role="manager",
     )
-    assert cb_toast["type"] == "success"
-    assert cb_card is not None
+    cb_card = build_escalation_feishu_card(rv["escalation"])
     assert cb_card["card"]["header"]["template"] == "green"
     esc_after = store.db.get_escalation(esc_id)
     assert esc_after is not None and esc_after["status"] == "approved"

@@ -20,12 +20,10 @@ from fastapi.responses import Response
 from agents.ad_neg_keywords.decision_store import (
     DecisionStore,
     _find_snapshot_item,
-    _rebuild_card_from_snapshot,
     _to_decimal,
     create_escalation_and_notify,
     execute_live_approved_action,
     extract_breaker_metrics,
-    get_feishu_app_bot,
     record_web_decision,
     review_escalation,
     rollback_decision,
@@ -39,7 +37,6 @@ from agents.ad_neg_keywords.engine import (
     prefilter_and_bucket,
 )
 from agents.ad_neg_keywords.enterprise_service import (
-    RoutingRuleRequest,
     ScheduleConfigModel,
     StrategyConfigModel,
     build_feishu_sso_url,
@@ -52,7 +49,6 @@ from agents.ad_neg_keywords.enterprise_service import (
     get_system_diagnostics,
     require_role,
     require_store_access,
-    resolve_feishu_route,
     resolve_request_identity,
     save_schedule_config,
 )
@@ -69,11 +65,9 @@ from agents.ad_neg_keywords.models import (
     DifyInspectResponse,
     ErpInspectRequest,
     EscalationReviewRequest,
-    FeishuPushCardRequest,
     InspectionReport,
     InspectionSummary,
     InspectionThresholds,
-    MultiSiteFeishuPushRequest,
     PpcAssistantAskRequest,
     PpcAssistantAskResponse,
     ProductCardUpsertRequest,
@@ -105,19 +99,23 @@ from shared.excel_parsers.search_term_parser import (
     SearchTermParseError,
     parse_search_term_report,
 )
-from shared.feishu_push import (
-    build_multi_site_ppc_card,
-    build_ppc_inspection_card,
-    count_card_components,
-)
 
 router = APIRouter(prefix="/api/v1/ad-neg-keywords", tags=["ad-neg-keywords"])
 
 
 def _erp_client(mode: str = "live") -> LingxingAdsClient:
     s = get_settings()
+    provider_is_mock = s.erp_provider.strip().lower() == "mock"
+    effective_mode = "mock" if provider_is_mock else mode
+    effective_write = False if provider_is_mock else bool(s.erp_write_enabled)
     return LingxingAdsClient(
-        base_url=s.erp_base_url, app_id=s.erp_app_id, app_secret=s.erp_app_secret, mode=mode
+        base_url=s.erp_base_url,
+        app_id=s.erp_app_id,
+        app_secret=s.erp_app_secret,
+        mode=effective_mode,
+        write_enabled=effective_write,
+        allowed_write_stores=s.erp_allowed_write_stores,
+        app_env=s.app_env,
     )
 
 
@@ -439,14 +437,6 @@ def run_inspection_pipeline(
     )
 
     neg_i, bid_i, harv_i, prot_i = _split_card_items(decisions, term_map)
-    settings = get_settings()
-    target_chat, _, owner_oid = resolve_feishu_route(
-        site=summary.site,
-        asins=list({d.asin for d in decisions if d.asin}),
-        db=store.db,
-        default_chat_id=settings.feishu_chat_id,
-        store_id=summary.store_id,
-    )
     inv_alerts = (
         erp_ctx.inventory_alerts if (erp_ctx and strat_cfg.low_inventory_guard_enabled) else []
     )
@@ -468,7 +458,7 @@ def run_inspection_pipeline(
         "protected_items": prot_i,
         "bulk_draft_count": len(bulk_drafts),
         "card_id": card_id,
-        "owner_open_id": owner_oid,
+        "owner_open_id": "",
         "ngram_findings": [
             {
                 "item_id": f"ngram_{idx:02d}",
@@ -500,18 +490,9 @@ def run_inspection_pipeline(
         "degraded_warnings": degraded,
         "promo_mode_active": promo_active,
     }
-    card_payload = build_ppc_inspection_card(
-        **{k: v for k, v in card_kwargs.items() if k != "store_id"}
-    )
-    # 每次巡检均持久化轻量卡片快照，确保网页端审批强校验服务端熔断指标且支持无重跑推送飞书
+    # 每次巡检均持久化轻量卡片快照，确保网页端审批强校验服务端熔断指标
     store.save_card_snapshot(card_id, card_kwargs, store_id=summary.store_id)
-
-    feishu_result = None
-    if push_feishu:
-        bot = get_feishu_app_bot(settings.feishu_app_id, settings.feishu_app_secret)
-        feishu_result = bot.send_card(card_payload, chat_id=target_chat, dry_run=dry_run)
-        if msg_id := str((feishu_result or {}).get("message_id") or "").strip():
-            store.db.set_card_feishu_message(card_id, msg_id, target_chat)
+    _ = push_feishu  # 保留参数签名兼容旧调用方，PPC 飞书群推送已彻底移除
 
     return InspectionReport(
         summary=summary,
@@ -522,244 +503,9 @@ def run_inspection_pipeline(
         promo_mode_active=promo_active,
         whitelisted_skipped_count=wl_skipped,
         degraded_warnings=degraded,
-        feishu_preview=card_payload,
-        feishu_push_result=feishu_result,
+        feishu_preview=None,
+        feishu_push_result=None,
     )
-
-
-def extract_site_card_section(
-    inspection: InspectionReport, *, owner_open_id: str = ""
-) -> dict[str, Any]:
-    """将单个站点的 InspectionReport 转换为多站点折叠卡片的站点分区字典。"""
-    s = inspection.summary
-    neg_i, bid_i, harv_i, prot_i = _split_card_items(inspection.decisions, site_prefix=True)
-    return {
-        "site": s.site.upper(),
-        "store_id": s.store_id,
-        "currency": s.currency,
-        "reference_date": s.reference_date.isoformat(),
-        "cutoff_date": s.attribution_cutoff_date.isoformat(),
-        "data_source": s.data_source,
-        "total_settled_spend": str(s.total_settled_spend),
-        "total_settled_orders": s.total_settled_orders,
-        "overall_acos_pct": f"{s.overall_acos_pct}%" if s.overall_acos_pct is not None else "N/A",
-        "bulk_draft_count": len(inspection.bulk_drafts),
-        "negative_items": neg_i,
-        "bid_down_items": bid_i,
-        "harvest_items": harv_i,
-        "protected_items": prot_i,
-        "ngram_findings": [
-            {
-                "ngram": g.ngram,
-                "n": str(g.n),
-                "waste_type": g.waste_type,
-                "term_count": str(
-                    g.zero_order_term_count if g.waste_type == "zero_order" else g.term_count
-                ),
-                "clicks": str(g.total_clicks),
-                "orders": str(g.total_orders),
-                "acos": f"{g.acos_pct}%" if g.acos_pct is not None else "",
-                "spend": str(g.total_spend),
-            }
-            for g in inspection.ngram_findings
-        ],
-        "inventory_alerts": [
-            {
-                "asin": str(a.get("asin", "")),
-                "sku": str(a.get("sku", "")),
-                "warning": str(a.get("warning", "")),
-            }
-            for a in inspection.inventory_alerts
-        ],
-        "owner_open_id": owner_open_id,
-        "degraded_warnings": inspection.degraded_warnings,
-        "promo_mode_active": inspection.promo_mode_active,
-    }
-
-
-def run_multi_site_feishu_push(
-    *,
-    sites: list[str],
-    store_id: str = "default",
-    erp_mode: str = "live",
-    reference_date: date | None = None,
-    use_llm: bool = True,
-    dry_run: bool = True,
-    fallback_to_mock: bool = True,
-) -> tuple[dict[str, Any], dict[str, InspectionReport]]:
-    """执行多站点巡检并将所有站点合并为一张可折叠/展开的飞书汇总卡片推送到群。"""
-    settings, store = get_settings(), DecisionStore()
-    norm_sites = [s.strip().upper() for s in sites if s.strip()]
-    if not norm_sites:
-        raise ValueError("sites 不能为空，请至少指定一个站点（如 US, DE, JP）")
-
-    inspections: dict[str, InspectionReport] = {}
-    sections, summaries, failed_sites = [], [], []
-    for site in norm_sites:
-        cli = _erp_client(erp_mode)
-        try:
-            try:
-                report, src = cli.fetch_search_term_report(site=site, store_id=store_id)
-            except ErpClientError:
-                if erp_mode == "live" and fallback_to_mock:
-                    cli = _erp_client("mock")
-                    report, src = cli.fetch_search_term_report(site=site, store_id=store_id)
-                else:
-                    raise
-            insp = run_inspection_pipeline(
-                report=report,
-                data_source=src,
-                reference_date=reference_date,
-                use_llm=use_llm,
-                push_feishu=False,
-                dry_run=dry_run,
-                erp_client=cli,
-            )
-            inspections[site] = insp
-            _, _, owner_oid = resolve_feishu_route(
-                site=site,
-                asins=list({d.asin for d in insp.decisions if d.asin}),
-                db=store.db,
-                default_chat_id=settings.feishu_chat_id,
-                store_id=store_id,
-            )
-            sec = extract_site_card_section(insp, owner_open_id=owner_oid)
-            sections.append(sec)
-            summaries.append(
-                {
-                    "site": site,
-                    "data_source": insp.summary.data_source,
-                    "currency": insp.summary.currency,
-                    "total_settled_spend": str(insp.summary.total_settled_spend),
-                    "total_settled_orders": insp.summary.total_settled_orders,
-                    "negative_count": len(sec["negative_items"]),
-                    "bid_down_count": len(sec["bid_down_items"]),
-                    "harvest_count": len(sec["harvest_items"]),
-                    "inventory_alert_count": len(sec["inventory_alerts"]),
-                }
-            )
-        except Exception as exc:
-            failed_sites.append({"site": site, "error": str(exc)})
-
-    if failed_sites:
-        from agents.ad_neg_keywords.enterprise_service import send_ops_alert
-
-        send_ops_alert(
-            f"多站点汇总巡检部分站点异常 ({','.join(f['site'] for f in failed_sites)})",
-            json.dumps(failed_sites, ensure_ascii=False),
-            dry_run=dry_run,
-        )
-    if not sections:
-        raise ErpClientError("; ".join(f"{f['site']}: {f['error']}" for f in failed_sites))
-
-    ref_str = (
-        reference_date.isoformat() if reference_date is not None else sections[0]["reference_date"]
-    )
-    card_id = f"ppc_ALL_{ref_str}_{uuid4().hex[:8]}"
-    card_kwargs: dict[str, Any] = {
-        "card_type": "multi_site",
-        "site": "ALL",
-        "store_id": store_id,
-        "reference_date": ref_str,
-        "card_id": card_id,
-        "dry_run": dry_run,
-        "site_sections": sections,
-    }
-    card_payload = build_multi_site_ppc_card(
-        site_sections=sections, reference_date=ref_str, card_id=card_id, dry_run=dry_run
-    )
-    store.save_card_snapshot(card_id, card_kwargs, store_id=store_id)
-    feishu_res = get_feishu_app_bot(settings.feishu_app_id, settings.feishu_app_secret).send_card(
-        card_payload, chat_id=settings.feishu_chat_id, dry_run=dry_run
-    )
-    if msg_id := str((feishu_res or {}).get("message_id") or "").strip():
-        store.db.set_card_feishu_message(card_id, msg_id, settings.feishu_chat_id)
-    return (
-        {
-            "card_id": card_id,
-            "sites": norm_sites,
-            "failed_sites": failed_sites,
-            "reference_date": ref_str,
-            "site_summaries": summaries,
-            "component_count": count_card_components(card_payload.get("card", card_payload)),
-            "payload_bytes": len(json.dumps(card_payload, ensure_ascii=False).encode("utf-8")),
-            "feishu_preview": card_payload,
-            "feishu_push_result": feishu_res,
-        },
-        inspections,
-    )
-
-
-@router.post("/feishu/push-card")
-def push_existing_feishu_card(
-    req: FeishuPushCardRequest,
-    x_session_token: Annotated[str, Header()] = "",
-    x_operator_role: Annotated[str, Header()] = "operator",
-) -> dict[str, Any]:
-    """基于已有 card_id 快照与当前审批状态直接推送飞书卡片（不重跑 LLM，不清空已审状态）。"""
-    store = DecisionStore()
-    snap = store.get_card_snapshot(req.card_id)
-    if snap is None:
-        raise HTTPException(status_code=404, detail=f"未找到卡片快照 card_id={req.card_id}")
-    snap_store_id = str(snap.get("store_id") or req.store_id or "default")
-    _resolve_id(
-        x_session_token=x_session_token,
-        x_operator_role=x_operator_role,
-        store_id=snap_store_id,
-    )
-    settings = get_settings()
-    card_kwargs = dict(snap["card_kwargs"])
-    card_kwargs["dry_run"] = req.dry_run
-    site = str(card_kwargs.get("site") or "US").upper()
-    asins: list[str] = []
-    for k in ("negative_items", "bid_down_items", "harvest_items"):
-        for it in card_kwargs.get(k) or []:
-            if isinstance(it, dict) and str(it.get("asin") or "").strip():
-                asins.append(str(it["asin"]).strip())
-    target_chat, _, _ = resolve_feishu_route(
-        site=site,
-        asins=list(set(asins)),
-        db=store.db,
-        default_chat_id=settings.feishu_chat_id,
-        store_id=snap_store_id,
-    )
-    card_payload = _rebuild_card_from_snapshot(card_kwargs, snap.get("item_states", {}))
-    bot = get_feishu_app_bot(settings.feishu_app_id, settings.feishu_app_secret)
-    feishu_result = bot.send_card(card_payload, chat_id=target_chat, dry_run=req.dry_run)
-    if msg_id := str((feishu_result or {}).get("message_id") or "").strip():
-        store.db.set_card_feishu_message(req.card_id, msg_id, target_chat)
-    return {
-        "card_id": req.card_id,
-        "site": site,
-        "store_id": snap_store_id,
-        "dry_run": req.dry_run,
-        "preserved_state_count": len(snap.get("item_states") or {}),
-        "feishu_push_result": feishu_result,
-    }
-
-
-@router.post("/feishu/push-all-sites")
-def push_all_sites_feishu_card(
-    req: MultiSiteFeishuPushRequest,
-    x_session_token: Annotated[str, Header()] = "",
-    x_operator_role: Annotated[str, Header()] = "operator",
-) -> dict[str, Any]:
-    _resolve_id(
-        x_session_token=x_session_token, x_operator_role=x_operator_role, store_id=req.store_id
-    )
-    try:
-        payload, _ = run_multi_site_feishu_push(
-            sites=req.sites,
-            store_id=req.store_id,
-            erp_mode=req.erp_mode,
-            reference_date=req.reference_date,
-            use_llm=req.use_llm,
-            dry_run=req.dry_run,
-            fallback_to_mock=req.fallback_to_mock,
-        )
-        return payload
-    except (ErpClientError, SearchTermParseError, ValueError) as exc:
-        raise HTTPException(status_code=400, detail=str(exc)) from exc
 
 
 def _parse_upload_or_400(
@@ -784,7 +530,6 @@ async def inspect_uploaded_report(
     lookback_days: Annotated[int | None, Form(ge=1, le=90)] = None,
     reference_date: Annotated[date | None, Form()] = None,
     use_llm: Annotated[bool, Form()] = True,
-    push_feishu: Annotated[bool, Form()] = False,
     dry_run: Annotated[bool, Form()] = True,
     x_session_token: Annotated[str, Header()] = "",
     x_operator_role: Annotated[str, Header()] = "operator",
@@ -805,7 +550,6 @@ async def inspect_uploaded_report(
         lookback_days=lookback_days,
         thresholds=override_th,
         use_llm=use_llm,
-        push_feishu=push_feishu,
         dry_run=dry_run,
     )
 
@@ -838,7 +582,6 @@ def inspect_via_erp(
         lookback_days=req.lookback_days,
         thresholds=req.thresholds,
         use_llm=req.use_llm,
-        push_feishu=req.push_feishu,
         dry_run=req.dry_run,
     )
 
@@ -933,7 +676,9 @@ def apply_ad_actions(
             )
 
     try:
-        res_dict = _erp_client(req.erp_mode).submit_ad_actions(req.actions, dry_run=req.dry_run)
+        res_dict = _erp_client(req.erp_mode).submit_ad_actions(
+            req.actions, dry_run=req.dry_run, store_id=req.store_id
+        )
     except ErpClientError as exc:
         raise HTTPException(status_code=503, detail=str(exc)) from exc
 
@@ -1167,6 +912,7 @@ def submit_web_decision(
                 reason=req.reason_note or "企业工作台审批确认",
                 site=req.site,
                 currency=req.currency,
+                store_id=effective_store_id,
                 executor=execute_approved_action,
             )
             exec_status = "executed" if executed_flag else "pending_manual"
@@ -1603,60 +1349,6 @@ def delete_enterprise_whitelist(
     return {"deleted": True, "id": item_id}
 
 
-@router.get("/enterprise/routing")
-def list_enterprise_routing(
-    x_session_token: Annotated[str, Header()] = "",
-    x_operator_role: Annotated[str, Header()] = "operator",
-) -> dict[str, Any]:
-    identity = _resolve_id(x_session_token=x_session_token, x_operator_role=x_operator_role)
-    items = DecisionStore().db.list_routing_rules(allowed_stores=identity.allowed_stores)
-    return {"items": items, "count": len(items)}
-
-
-@router.post("/enterprise/routing")
-def upsert_enterprise_routing(
-    req: RoutingRuleRequest,
-    x_session_token: Annotated[str, Header()] = "",
-    x_operator_role: Annotated[str, Header()] = "operator",
-) -> dict[str, Any]:
-    _resolve_id(
-        x_session_token=x_session_token,
-        x_operator_role=x_operator_role,
-        store_id=req.store_id,
-        require_mgr=True,
-    )
-    rid = DecisionStore().db.upsert_routing_rule(
-        store_id=req.store_id,
-        site=req.site,
-        scope_key=req.scope_key,
-        owner_name=req.owner_name,
-        owner_open_id=req.owner_open_id,
-        feishu_chat_id=req.feishu_chat_id,
-    )
-    return {"saved": True, "id": rid}
-
-
-@router.delete("/enterprise/routing/{rule_id}")
-def delete_enterprise_routing(
-    rule_id: int,
-    x_session_token: Annotated[str, Header()] = "",
-    x_operator_role: Annotated[str, Header()] = "operator",
-) -> dict[str, Any]:
-    identity = _resolve_id(
-        x_session_token=x_session_token, x_operator_role=x_operator_role, require_mgr=True
-    )
-    db = DecisionStore().db
-    rule = db.get_routing_rule(rule_id)
-    if rule is None:
-        raise HTTPException(status_code=404, detail=f"未找到路由规则 ID={rule_id}")
-    try:
-        require_store_access(identity, str(rule.get("store_id") or "default"))
-    except PermissionError as exc:
-        raise HTTPException(status_code=403, detail=str(exc)) from exc
-    db.delete_routing_rule(rule_id)
-    return {"deleted": True, "id": rule_id}
-
-
 @router.get("/enterprise/schedule", response_model=ScheduleConfigModel)
 def get_enterprise_schedule(
     x_session_token: Annotated[str, Header()] = "",
@@ -2072,7 +1764,6 @@ async def inspect_for_dify(request: Request) -> DifyInspectResponse:
                 precomputed_json=str(form.get("precomputed_json") or ""),
                 notes=str(form.get("notes") or ""),
                 use_llm=_parse_bool(form.get("use_llm"), True),
-                push_feishu=_parse_bool(form.get("push_feishu"), False),
                 dry_run=_parse_bool(form.get("dry_run"), True),
             )
     except Exception as exc:
@@ -2142,7 +1833,6 @@ async def inspect_for_dify(request: Request) -> DifyInspectResponse:
             data_source=data_source,
             thresholds=None,
             use_llm=req.use_llm,
-            push_feishu=req.push_feishu,
             dry_run=req.dry_run if authenticated else True,
         )
     else:
@@ -2157,7 +1847,6 @@ async def inspect_for_dify(request: Request) -> DifyInspectResponse:
             data_source=data_source,
             thresholds=None,
             use_llm=req.use_llm,
-            push_feishu=req.push_feishu,
             dry_run=req.dry_run if authenticated else True,
         )
 

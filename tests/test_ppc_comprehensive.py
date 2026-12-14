@@ -7,7 +7,7 @@ import shutil
 import sqlite3
 import subprocess
 from concurrent.futures import ThreadPoolExecutor
-from datetime import UTC, date, datetime, timedelta
+from datetime import date, datetime, timedelta
 from decimal import Decimal
 from pathlib import Path
 from types import SimpleNamespace
@@ -21,7 +21,7 @@ import agents.ad_neg_keywords.qa_assistant as qa_mod
 import agents.ad_neg_keywords.tools_api as api_mod
 from agents.ad_neg_keywords.daily_job import run_daily_inspection
 from agents.ad_neg_keywords.db import PpcEnterpriseDB
-from agents.ad_neg_keywords.decision_store import DecisionStore, process_card_action
+from agents.ad_neg_keywords.decision_store import DecisionStore
 from agents.ad_neg_keywords.engine import (
     aggregate_search_terms,
     build_bulk_draft_rows,
@@ -34,7 +34,6 @@ from agents.ad_neg_keywords.enterprise_service import (
     save_schedule_config,
 )
 from agents.ad_neg_keywords.erp_context import load_erp_business_context
-from agents.ad_neg_keywords.feishu_callback_server import handle_card_action
 from agents.ad_neg_keywords.models import (
     AggregatedSearchTerm,
     CandidateBucket,
@@ -400,52 +399,6 @@ def test_db_migrations_expirations_and_feishu_callback_handler(
     db.delete_auth_session(tok_live)
     assert db.get_auth_session(tok_live) is None
 
-    # 验证 feishu_callback_server.handle_card_action 结构与熔断/白名单联动
-    monkeypatch.setattr(ds_mod, "DEFAULT_LOGS_DIR", tmp_path)
-    store = DecisionStore(base_dir=tmp_path)
-    card_id = "ppc_US_2026-12-11_cb_srv"
-    store.save_card_snapshot(
-        card_id,
-        {
-            "site": "US",
-            "store_id": "store_a",
-            "currency": "USD",
-            "reference_date": "2026-12-11",
-            "cutoff_date": "2026-12-08",
-            "total_settled_spend": "50.00",
-            "negative_items": [
-                {
-                    "item_id": "neg_01",
-                    "term": "wired jack",
-                    "spend": "30.00",
-                    "orders": "0",
-                    "campaign_id": "CMP-1",
-                    "match_type": "NEGATIVE_EXACT",
-                }
-            ],
-            "bid_down_items": [],
-            "harvest_items": [],
-            "card_id": card_id,
-        },
-        store_id="store_a",
-    )
-    fake_event = SimpleNamespace(
-        event=SimpleNamespace(
-            action=SimpleNamespace(
-                value={
-                    "action": "approve",
-                    "card_id": card_id,
-                    "item_id": "neg_01",
-                    "search_term": "wired jack",
-                }
-            ),
-            operator=SimpleNamespace(open_id="ou_123456", user_id="u_1"),
-        )
-    )
-    cb_resp = handle_card_action(fake_event)  # type: ignore[arg-type]
-    assert cb_resp.toast is not None and cb_resp.toast.type == "success"
-    assert cb_resp.card is not None and cb_resp.card.type == "raw"
-
 
 def test_qa_assistant_history_trimming_off_topic_llm_and_kb_fallback(
     monkeypatch: pytest.MonkeyPatch,
@@ -525,61 +478,28 @@ def test_qa_assistant_history_trimming_off_topic_llm_and_kb_fallback(
 def test_reg_daily_job_partial_site_failure_no_keyerror(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """回归：多站点汇总巡检部分站点失败时，daily_job 不得 KeyError，成功站点正常落盘。"""
+    """回归：多站点巡检部分站点失败时，daily_job 不得 KeyError，成功站点正常落盘且不推群。"""
     import agents.ad_neg_keywords.daily_job as dj_mod
+    from shared.erp_clients.base import ErpClientError
 
-    us_rep = run_daily_inspection(
-        sites=["US"], erp_mode="mock", use_llm=False, push_feishu=False, output_dir=tmp_path
-    )
-    assert us_rep[0]["status"] == "ok"
-    fake_insp = us_rep[0]
-    assert fake_insp["site"] == "US"
+    orig_fetch = dj_mod.LingxingAdsClient.fetch_search_term_report
 
-    # 构造仅 US 成功的 run_multi_site_feishu_push 返回值，JP 缺失在 by_site 中
-    from agents.ad_neg_keywords.models import InspectionReport, InspectionSummary
+    def _flaky_fetch(self: dj_mod.LingxingAdsClient, site: str, **kwargs: object) -> object:
+        if site.upper() == "JP":
+            raise ErpClientError("JP 0 行")
+        return orig_fetch(self, site=site)  # type: ignore[arg-type]
 
-    mock_ir = InspectionReport(
-        summary=InspectionSummary(
-            site="US",
-            currency="USD",
-            data_source="erp_mock",
-            encoding_used="utf-8-sig",
-            reference_date=datetime(2026, 12, 10, tzinfo=UTC).date(),
-            attribution_cutoff_date=datetime(2026, 12, 7, tzinfo=UTC).date(),
-            raw_row_count=1,
-            settled_row_count=1,
-            excluded_unsettled_row_count=0,
-            unique_term_count=0,
-            llm_candidate_count=0,
-            llm_mode="rule_fallback",
-            total_settled_spend=Decimal("0"),
-            total_settled_sales=Decimal("0"),
-            total_settled_orders=0,
-        ),
-        decisions=[],
-    )
-    monkeypatch.setattr(
-        dj_mod,
-        "run_multi_site_feishu_push",
-        lambda **kwargs: (
-            {
-                "card_id": "c_partial",
-                "feishu_push_result": {"dry_run": True, "sent": False},
-                "failed_sites": [{"site": "JP", "error": "JP 0 行"}],
-            },
-            {"US": mock_ir},
-        ),
-    )
+    monkeypatch.setattr(dj_mod.LingxingAdsClient, "fetch_search_term_report", _flaky_fetch)
     res = run_daily_inspection(
         sites=["US", "JP"],
         erp_mode="mock",
         use_llm=False,
-        push_feishu=True,
-        consolidated_card=True,
         output_dir=tmp_path,
     )
     by_s = {r["site"]: r for r in res}
     assert by_s["US"]["status"] == "ok"
+    assert by_s["US"]["feishu_push_result"] is None
+    assert (tmp_path / "bulk_draft_US.csv").exists()
     assert by_s["JP"]["status"] == "error"
     assert "JP 0 行" in by_s["JP"]["error"]
 
@@ -599,7 +519,6 @@ def test_reg_scheduler_uses_db_schedule_when_settings_none(
             sites=["DE"],
             erp_mode="mock",
             use_llm=False,
-            live_push=False,
         ),
         updated_by="组长",
     )
@@ -678,20 +597,23 @@ def test_reg_decision_store_custom_breaker_and_reason_note_persistence(
         store_id="store_a",
     )
 
-    # 15% > 自定义 10% 上限，卡片回调应熔断拦截并自动转交主管二级审批
-    toast, _ = process_card_action(
-        action_value={
+    # 15% > 自定义 10% 上限，网页审批应熔断拦截并自动转交主管二级审批
+    r_esc = client.post(
+        "/api/v1/ad-neg-keywords/decisions/action",
+        json={
             "action": "approve",
             "card_id": card_id,
             "item_id": "neg_01",
             "search_term": "high share term",
+            "site": "US",
+            "store_id": "store_a",
+            "auto_escalate": True,
         },
-        operator_name="运营",
-        store=store,
     )
-    assert toast["type"] in {"error", "warning"}
-    assert "转交主管" in toast["content"] or "二级审批" in toast["content"]
-    assert "10.00%" in toast["content"]
+    assert r_esc.status_code == 200
+    esc_body = r_esc.json()
+    assert esc_body["escalated"] is True
+    assert "10.00%" in esc_body["toast_content"]
 
     # 网页带快照驳回，必须保留 reason_note 且 spend_7d 从 snap_item 回退为 22.50
     r_rej = client.post(
@@ -793,6 +715,13 @@ def test_reg_bulk_export_harvest_suffix_and_dify_store_id_and_apply_live(
         def json(self) -> dict[str, object]:
             return {"access_token": "tok", "expires_in": 3600, "ok": True}
 
+    monkeypatch.setenv("ERP_PROVIDER", "lingxing")
+    monkeypatch.setenv("ERP_BASE_URL", "http://127.0.0.1:8000")
+    monkeypatch.setenv("ERP_WRITE_ENABLED", "true")
+    monkeypatch.setenv("ERP_ALLOWED_WRITE_STORES", "default")
+    from shared.config import get_settings
+
+    get_settings.cache_clear()
     monkeypatch.setattr(httpx, "post", lambda *a, **kw: _OkResp())
     r_apply = client.post(
         "/api/v1/ad-neg-keywords/actions/apply",
@@ -875,7 +804,6 @@ def test_reg_production_auth_review_store_isolation_and_role_validation(
         "/api/v1/ad-neg-keywords/enterprise/strategy",
         "/api/v1/ad-neg-keywords/enterprise/roi",
         "/api/v1/ad-neg-keywords/enterprise/whitelist",
-        "/api/v1/ad-neg-keywords/enterprise/routing",
     ]:
         assert client.get(ep).status_code == 403
         assert client.get(ep, headers={"X-Session-Token": tok_a}).status_code == 200
@@ -928,7 +856,6 @@ def test_e2e_full_lifecycle_sso_and_wal_concurrency(
             "store_id": "store_e2e",
             "reference_date": "2026-12-10",
             "use_llm": "false",
-            "push_feishu": "true",
             "dry_run": "true",
         },
         files={"file": ("e2e.csv", csv_bytes, "text/csv")},

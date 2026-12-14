@@ -35,7 +35,6 @@ from shared.api_entry import app
 from shared.domain_rules.guards import matches_token_phrase
 from shared.erp_clients.lingxing_client import LingxingAdsClient
 from shared.excel_parsers.search_term_parser import normalize_match_type, parse_search_term_report
-from shared.feishu_push.cards import build_ppc_inspection_card
 
 client = TestClient(app)
 
@@ -274,6 +273,13 @@ def test_apply_actions_live_never_negates_bid_down_or_harvest(
             posted.append((url, dict(kwargs.get("json") or {})))
         return _OkResp()
 
+    monkeypatch.setenv("ERP_PROVIDER", "lingxing")
+    monkeypatch.setenv("ERP_BASE_URL", "http://127.0.0.1:8000")
+    monkeypatch.setenv("ERP_WRITE_ENABLED", "true")
+    monkeypatch.setenv("ERP_ALLOWED_WRITE_STORES", "default")
+    from shared.config import get_settings
+
+    get_settings.cache_clear()
     monkeypatch.setattr(httpx, "post", _capture_post)
 
     r = client.post(
@@ -386,37 +392,10 @@ def test_amazon_bulk_v2_excludes_non_v2_bid_review_rows(
 def test_high_acos_converting_ngram_and_web_asin_negative_safety(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """高 ACOS 出单词根卡片如实显单且熔断禁否；网页端 ASIN 否定与回滚保留 PT 与 ad_group_id。"""
+    """高 ACOS 出单词根熔断禁否；网页端 ASIN 否定与回滚保留 PT 与 ad_group_id。"""
     monkeypatch.setattr(ds_mod, "DEFAULT_LOGS_DIR", tmp_path)
 
-    # 1. 飞书卡片对有单高 ACOS 词根绝不谎报 0 单
-    card = build_ppc_inspection_card(
-        site="US",
-        currency="USD",
-        reference_date="2026-12-10",
-        cutoff_date="2026-12-07",
-        total_settled_spend="80.00",
-        negative_items=[],
-        bid_down_items=[],
-        harvest_items=[],
-        ngram_findings=[
-            {
-                "ngram": "cheap",
-                "n": "1",
-                "term_count": "2",
-                "clicks": "24",
-                "orders": "1",
-                "acos": "166.67%",
-                "spend": "50.00",
-            }
-        ],
-    )
-    card_txt = str(card)
-    assert "1 单" in card_txt
-    assert "166.67%" in card_txt
-    assert "24 点击 0 单" not in card_txt
-
-    # 2. 网页端 ASIN 否定即使传默认 NEGATIVE_EXACT 与空 ad_group_id，
+    # 网页端 ASIN 否定即使传默认 NEGATIVE_EXACT 与空 ad_group_id，
     # 后端也应强纠偏为 NEGATIVE_PRODUCT_TARGETING 并继承快照 ad_group_id，实盘回滚透传 ad_group_id
     store = DecisionStore(base_dir=tmp_path)
     card_id = "ppc_US_2026-12-10_asin_ag"
@@ -489,6 +468,13 @@ def test_high_acos_converting_ngram_and_web_asin_negative_safety(
             live_posts.append((url, dict(kwargs.get("json") or {})))
         return _OkResp()
 
+    monkeypatch.setenv("ERP_PROVIDER", "lingxing")
+    monkeypatch.setenv("ERP_BASE_URL", "http://127.0.0.1:8000")
+    monkeypatch.setenv("ERP_WRITE_ENABLED", "true")
+    monkeypatch.setenv("ERP_ALLOWED_WRITE_STORES", "store_a")
+    from shared.config import get_settings
+
+    get_settings.cache_clear()
     monkeypatch.setattr(httpx, "post", _cap)
     r_asin = client.post(
         "/api/v1/ad-neg-keywords/decisions/action",
@@ -516,7 +502,9 @@ def test_high_acos_converting_ngram_and_web_asin_negative_safety(
         operator_name="组长",
         dry_run=False,
         store=store,
-        erp_client=LingxingAdsClient(mode="live"),
+        erp_client=LingxingAdsClient(
+            mode="live", write_enabled=True, allowed_write_stores="store_a"
+        ),
     )
     assert rb["executed"] is True
     assert live_posts[-1][0].endswith("/ads/negative-keywords/remove")

@@ -21,7 +21,6 @@ from agents.ad_neg_keywords.enterprise_service import (
     StrategyConfigModel,
     export_bad_cases_to_evals,
     get_effective_thresholds,
-    resolve_feishu_route,
 )
 from agents.ad_neg_keywords.erp_context import load_erp_business_context
 from agents.ad_neg_keywords.execution_guard import evaluate_circuit_breaker
@@ -208,20 +207,6 @@ def test_promo_mode_routing_and_enterprise_apis(
     assert th.attribution_delay_days >= 5
     assert th.min_clicks >= 20
 
-    db.upsert_routing_rule(
-        site="DE",
-        scope_key="*",
-        owner_name="德国组长",
-        owner_open_id="ou_de_01",
-        feishu_chat_id="oc_de_group",
-    )
-    chat_id, owner, oid = resolve_feishu_route(
-        site="DE", asins=["B09P4433CC"], db=db, default_chat_id="oc_default"
-    )
-    assert chat_id == "oc_de_group"
-    assert owner == "德国组长"
-    assert oid == "ou_de_01"
-
     db.add_bad_case(
         site="US", search_term="test term", ai_decision="negative", operator_reason="误判"
     )
@@ -302,7 +287,6 @@ def test_scheduler_triggers_on_time_and_retries_only_failed_sites(tmp_path: Path
         ppc_daily_run_time="08:30",
         ppc_daily_timezone="Asia/Shanghai",
         ppc_daily_sites="US,DE",
-        ppc_daily_live_push=False,
     )
     lock_file = tmp_path / ".sched_lock.json"
     serve_forever(
@@ -335,7 +319,6 @@ def test_erp_and_llm_degradation_warnings_surface_in_report_and_card(
 
     from agents.ad_neg_keywords.semantic_classifier import SearchTermSemanticClassifier
     from shared.config import WorkspaceSettings
-    from shared.feishu_push.cards import build_ppc_inspection_card
 
     cli = LingxingAdsClient(mode="live")
     monkeypatch.setattr(cli, "_fetch_access_token", lambda: ("X-Access-Token", "tok"))
@@ -376,25 +359,6 @@ def test_erp_and_llm_degradation_warnings_surface_in_report_and_card(
     )
     assert llm_mode == "rule_fallback"
     assert any("降级" in w for w in clf.last_warnings)
-
-    card = build_ppc_inspection_card(
-        site="US",
-        currency="USD",
-        reference_date="2026-12-10",
-        cutoff_date="2026-12-07",
-        total_settled_spend="25.00",
-        negative_items=[],
-        bid_down_items=[],
-        harvest_items=[],
-        degraded_warnings=ctx.degraded_warnings[:2] + clf.last_warnings,
-    )
-    card_md = "\n".join(
-        el.get("content", "")
-        for el in card["card"]["body"]["elements"]
-        if el.get("tag") == "markdown"
-    )
-    assert "系统降级告警" in card_md
-    assert "FBA库存" in card_md
 
 
 def test_store_and_campaign_isolation_and_live_erp_cutoff(
@@ -551,8 +515,8 @@ def test_server_auth_bulk_export_live_execution_and_multicurrency_roi(
         },
     )
     assert r_app.status_code == 200
-    assert r_app.json()["feishu_synced"] is True
-    assert patched_msgs == ["om_sync_msg_01"]
+    assert r_app.json()["feishu_synced"] is False
+    assert patched_msgs == []
 
     r_rej = client.post(
         "/api/v1/ad-neg-keywords/decisions/action",
@@ -678,7 +642,6 @@ def test_circuit_breaker_live_params_rollback_reapprove_and_promo_across_entries
 ) -> None:
     """验证熔断器真实指标拦截、卡片回调熔断、回滚重审不报 500、大促策略全入口生效与多店铺路由。"""
     import agents.ad_neg_keywords.tools_api as api_mod
-    from agents.ad_neg_keywords.decision_store import process_card_action
     from shared.config import WorkspaceSettings
 
     monkeypatch.setattr(ds_mod, "DEFAULT_LOGS_DIR", tmp_path)
@@ -743,17 +706,18 @@ def test_circuit_breaker_live_params_rollback_reapprove_and_promo_across_entries
         },
         store_id="store_a",
     )
-    toast_cb, _ = process_card_action(
-        action_value={
+    r_snap_block = client.post(
+        "/api/v1/ad-neg-keywords/decisions/action",
+        json={
             "action": "approve",
             "card_id": card_id,
             "item_id": "neg_01",
             "search_term": "has order term",
+            "site": "US",
+            "store_id": "store_a",
         },
-        operator_name="飞书运营",
-        store=store,
     )
-    assert toast_cb["type"] == "error"
+    assert r_snap_block.status_code == 403
 
     # 3. 同一卡片词条审批 -> 重复提交返回 409 -> 回滚后允许重新审批（不再报 500）
     r_ok = client.post(
@@ -834,33 +798,7 @@ def test_circuit_breaker_live_params_rollback_reapprove_and_promo_across_entries
     # 大促模式 min_clicks=20，15 点击应归入暂不处理，且归因延迟 5 天
     assert r_dify.json()["decisions"][0]["decision"] == "暂不处理"
 
-    # 5. 多店铺 routing_rules 互不覆盖
-    store.db.upsert_routing_rule(
-        store_id="store_a",
-        site="US",
-        scope_key="*",
-        owner_name="A店长",
-        owner_open_id="ou_a",
-        feishu_chat_id="oc_a",
-    )
-    store.db.upsert_routing_rule(
-        store_id="store_b",
-        site="US",
-        scope_key="*",
-        owner_name="B店长",
-        owner_open_id="ou_b",
-        feishu_chat_id="oc_b",
-    )
-    c_a, o_a, _ = resolve_feishu_route(
-        site="US", asins=[], db=store.db, default_chat_id="oc_def", store_id="store_a"
-    )
-    c_b, o_b, _ = resolve_feishu_route(
-        site="US", asins=[], db=store.db, default_chat_id="oc_def", store_id="store_b"
-    )
-    assert (c_a, o_a) == ("oc_a", "A店长")
-    assert (c_b, o_b) == ("oc_b", "B店长")
-
-    # 6. 出价回滚必须透传 old_bid 且全程无 float()
+    # 5. 出价回滚必须透传 old_bid 且全程无 float()
     monkeypatch.setattr(api_mod, "get_settings", lambda: WorkspaceSettings(app_env="development"))
     r_bid = client.post(
         "/api/v1/ad-neg-keywords/decisions/action",
@@ -1128,32 +1066,28 @@ def test_enterprise_settings_schedule_routing_permissions_and_diagnostics(
             "sites": ["US", "JP"],
             "erp_mode": "mock",
             "use_llm": True,
-            "live_push": False,
         },
     )
     assert r_sch.status_code == 200
     assert r_sch.json()["run_time"] == "09:15"
     assert client.get("/api/v1/ad-neg-keywords/enterprise/schedule").json()["sites"] == ["US", "JP"]
 
-    # 3. 多店铺路由新增与删除
-    r_rt = client.post(
-        "/api/v1/ad-neg-keywords/enterprise/routing",
-        headers={"X-Operator-Role": "manager"},
-        json={
-            "store_id": "store_x",
-            "site": "US",
-            "scope_key": "*",
-            "owner_name": "张三",
-            "feishu_chat_id": "oc_test_x",
-        },
+    # 3. 多店铺群路由接口已彻底移除（404）
+    assert client.get("/api/v1/ad-neg-keywords/enterprise/routing").status_code == 404
+    assert (
+        client.post(
+            "/api/v1/ad-neg-keywords/enterprise/routing",
+            headers={"X-Operator-Role": "manager"},
+            json={
+                "store_id": "store_x",
+                "site": "US",
+                "scope_key": "*",
+                "owner_name": "张三",
+                "feishu_chat_id": "oc_test_x",
+            },
+        ).status_code
+        == 404
     )
-    assert r_rt.status_code == 200
-    rt_id = r_rt.json()["id"]
-    r_rt_del = client.delete(
-        f"/api/v1/ad-neg-keywords/enterprise/routing/{rt_id}",
-        headers={"X-Operator-Role": "manager"},
-    )
-    assert r_rt_del.status_code == 200 and r_rt_del.json()["deleted"] is True
 
     # 4. 团队成员权限增、查、删
     r_pm = client.post(

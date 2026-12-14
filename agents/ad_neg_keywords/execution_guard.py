@@ -74,6 +74,7 @@ def execute_approved_action(
     reason: str = "FDE 审批通过",
     site: str = "US",
     currency: str = "",
+    store_id: str = "",
     dry_run: bool = True,
 ) -> dict[str, Any]:
     if action_category == "bid_down" and target_id and new_bid is not None:
@@ -84,6 +85,7 @@ def execute_approved_action(
                 reason=reason,
                 site=site,
                 currency=currency,
+                store_id=store_id or None,
                 dry_run=dry_run,
             )
         return client.adjust_target_bid(
@@ -93,6 +95,16 @@ def execute_approved_action(
             dry_run=dry_run,
         )
     if action_category == "negative":
+        if isinstance(client, LingxingAdsClient):
+            return client.submit_negative_keyword(
+                campaign_id=campaign_id,
+                keyword_text=search_term,
+                match_type=match_type,
+                reason=reason,
+                ad_group_id=ad_group_id or None,
+                store_id=store_id or None,
+                dry_run=dry_run,
+            )
         return client.submit_negative_keyword(
             campaign_id=campaign_id,
             keyword_text=search_term,
@@ -125,6 +137,7 @@ def execute_rollback_action(
     reason: str = "运营撤销回滚",
     site: str = "US",
     currency: str = "",
+    store_id: str = "",
     dry_run: bool = True,
 ) -> dict[str, Any]:
     if action_category == "bid_down" and target_id and old_bid is not None:
@@ -135,6 +148,7 @@ def execute_rollback_action(
                 reason=reason,
                 site=site,
                 currency=currency,
+                store_id=store_id or None,
                 dry_run=dry_run,
             )
         return client.adjust_target_bid(
@@ -151,6 +165,7 @@ def execute_rollback_action(
                 match_type=match_type,
                 reason=reason,
                 ad_group_id=ad_group_id or None,
+                store_id=store_id or None,
                 dry_run=dry_run,
             )
         return client.rollback_negative_keyword(

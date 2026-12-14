@@ -5,6 +5,7 @@ from __future__ import annotations
 import csv
 import io
 import json
+import logging
 import re
 from dataclasses import dataclass, field
 from decimal import Decimal
@@ -20,9 +21,9 @@ from agents.ad_neg_keywords.db import PpcEnterpriseDB
 from agents.ad_neg_keywords.models import InspectionThresholds
 from shared.config import get_settings
 from shared.domain_rules.guards import escape_csv_formula
-from shared.feishu_push.app_bot import FeishuAppBot
 
 EVALS_DIR = Path(__file__).resolve().parent / "evals"
+_LOGGER = logging.getLogger(__name__)
 
 
 class StrategyConfigModel(BaseModel):
@@ -51,7 +52,6 @@ class ScheduleConfigModel(BaseModel):
     sites: list[str] = Field(default_factory=lambda: ["US", "DE", "JP"])
     erp_mode: str = "live"
     use_llm: bool = True
-    live_push: bool = False
     updated_by: str = "system"
 
     @field_validator("run_time")
@@ -80,15 +80,6 @@ class ScheduleConfigModel(BaseModel):
         return list(dict.fromkeys(cleaned))
 
 
-class RoutingRuleRequest(BaseModel):
-    store_id: str = "default"
-    site: str
-    scope_key: str = "*"
-    owner_name: str
-    owner_open_id: str = ""
-    feishu_chat_id: str
-
-
 def get_strategy_config(db: PpcEnterpriseDB) -> StrategyConfigModel:
     saved = db.get_strategy_config("global")
     return StrategyConfigModel(**saved) if saved is not None else StrategyConfigModel()
@@ -107,7 +98,6 @@ def get_schedule_config(db: PpcEnterpriseDB) -> ScheduleConfigModel:
         sites=sites,
         erp_mode=s.ppc_daily_erp_mode,
         use_llm=s.ppc_daily_use_llm,
-        live_push=s.ppc_daily_live_push,
     )
 
 
@@ -263,47 +253,6 @@ def create_session_for_feishu_user(
     }
 
 
-def resolve_feishu_route(
-    *,
-    site: str,
-    asins: list[str],
-    db: PpcEnterpriseDB,
-    default_chat_id: str,
-    store_id: str = "default",
-) -> tuple[str, str, str]:
-    rules, site_u, asin_set = (
-        db.list_routing_rules(),
-        site.strip().upper(),
-        {a.upper() for a in asins if a},
-    )
-    target_store = store_id.strip() or "default"
-    store_candidates = [target_store] + (["default"] if target_store != "default" else []) + ["*"]
-    for st in store_candidates:
-        for r in rules:
-            if (
-                str(r.get("store_id") or "default") == st
-                and r["site"] == site_u
-                and str(r["scope_key"]).upper() in asin_set
-            ):
-                return (
-                    str(r["feishu_chat_id"]) or default_chat_id,
-                    str(r["owner_name"]),
-                    str(r["owner_open_id"]),
-                )
-        for r in rules:
-            if (
-                str(r.get("store_id") or "default") == st
-                and r["site"] == site_u
-                and r["scope_key"] == "*"
-            ):
-                return (
-                    str(r["feishu_chat_id"]) or default_chat_id,
-                    str(r["owner_name"]),
-                    str(r["owner_open_id"]),
-                )
-    return default_chat_id, "", ""
-
-
 def build_feishu_sso_url(redirect_uri: str = "http://127.0.0.1:8100/ppc") -> dict[str, Any]:
     app_id = get_settings().feishu_app_id
     oauth_url = (
@@ -344,15 +293,14 @@ def export_bad_cases_to_evals(db: PpcEnterpriseDB, out_path: Path | None = None)
 
 
 def send_ops_alert(title: str, detail: str, dry_run: bool = True) -> dict[str, Any]:
-    s = get_settings()
-    try:
-        return FeishuAppBot(s.feishu_app_id, s.feishu_app_secret).send_text(
-            text=f"🚨【PPC 巡检运维告警】{title}\n详情：{detail}",
-            chat_id=s.feishu_chat_id,
-            dry_run=dry_run,
-        )
-    except Exception as exc:
-        return {"sent": False, "dry_run": dry_run, "error": str(exc)}
+    """PPC 飞书群推送已移除，运维告警仅记录本地日志。"""
+    _LOGGER.warning("PPC 运维告警（本地日志）: %s | %s", title, detail)
+    return {
+        "sent": False,
+        "dry_run": dry_run,
+        "disabled": True,
+        "reason": "PPC 飞书群推送功能已移除",
+    }
 
 
 def get_system_diagnostics(db: PpcEnterpriseDB) -> dict[str, Any]:
@@ -373,6 +321,22 @@ def get_system_diagnostics(db: PpcEnterpriseDB) -> dict[str, Any]:
         v = val.strip()
         return bool(v) and "replace" not in v and not v.startswith("#")
 
+    from urllib.parse import urlparse
+
+    erp_host = (urlparse(s.erp_base_url).hostname or "").strip().lower()
+    is_local_erp = erp_host in {"localhost", "127.0.0.1", "::1"}
+    allowed_stores = s.allowed_write_store_list()
+    if s.erp_provider.strip().lower() == "mock":
+        mode_tier = "MOCK 模拟"
+    elif (
+        s.erp_write_enabled
+        and bool(allowed_stores)
+        and (is_local_erp or s.app_env.strip().lower() == "production")
+    ):
+        mode_tier = "LIVE 实盘已解锁"
+    else:
+        mode_tier = "LIVE 只读演练"
+
     return {
         "app_env": s.app_env,
         "default_dry_run": s.default_dry_run,
@@ -380,6 +344,9 @@ def get_system_diagnostics(db: PpcEnterpriseDB) -> dict[str, Any]:
             "provider": s.erp_provider,
             "base_url": s.erp_base_url,
             "credentials_configured": _has_key(s.erp_app_id) and _has_key(s.erp_app_secret),
+            "mode_tier": mode_tier,
+            "write_enabled": bool(s.erp_write_enabled),
+            "allowed_write_stores": allowed_stores,
         },
         "llm": {
             "primary_model": s.primary_llm_model,
@@ -394,8 +361,6 @@ def get_system_diagnostics(db: PpcEnterpriseDB) -> dict[str, Any]:
         },
         "feishu": {
             "bot_configured": _has_key(s.feishu_app_id) and _has_key(s.feishu_app_secret),
-            "default_chat_configured": bool(s.feishu_chat_id.strip()),
-            "routing_rule_count": len(db.list_routing_rules()),
             "permission_count": len(db.list_user_permissions()),
         },
         "scheduler": {
@@ -403,7 +368,6 @@ def get_system_diagnostics(db: PpcEnterpriseDB) -> dict[str, Any]:
             "run_time": sched.run_time,
             "timezone": sched.timezone,
             "sites": sched.sites,
-            "live_push": sched.live_push,
             "last_run": last_run,
         },
     }
