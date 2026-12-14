@@ -9,7 +9,6 @@ from typing import Any
 from openai import OpenAI
 
 from shared.config import WorkspaceSettings, get_settings
-from shared.dify_sync.client import DifySyncClient, is_valid_dify_key, strip_think_tags
 from shared.domain_rules.guards import to_simplified_chinese
 from shared.llm import chat_with_fallback
 
@@ -28,6 +27,7 @@ DISALLOWED = re.compile(
 
 INVENTORY = re.compile(
     r"库存|缺货|断货|耗尽|补货|采购|到货|入库|在途|转可售|可履约|安全库存|销量|需求|日均|预警|风险|"
+    r"空运|海运|低库存费|超龄|库容|IPI|预算|PPC|控速|沙盘|晚到|延误|涨价|毛利|3PL|移仓|简报|晨报|"
     r"stock(?:out)?|inventory|reorder|demand|sales|inbound|restock|shortage|fulfill",
     re.IGNORECASE,
 )
@@ -49,9 +49,6 @@ SKU_TOKEN = re.compile(
 SKU_LABEL = re.compile(
     r"\bsku\s*[:：]?\s*([A-Za-z0-9][A-Za-z0-9_.-]*\d[A-Za-z0-9_.-]*)(?![A-Za-z0-9_.-])",
     re.IGNORECASE,
-)
-DATE_TOKEN = re.compile(
-    r"(?P<iso>\d{4}-\d{2}-\d{2})|(?:(?P<year>\d{4})年)?(?P<month>\d{1,2})月(?P<day>\d{1,2})(?:日|号)"
 )
 
 STATUSES = ("out", "shortage", "same_day", "reorder")
@@ -90,18 +87,6 @@ def _mention(question: str, sku: str) -> bool:
     return bool(
         re.search(r"(?<![A-Za-z0-9_.-])" + re.escape(sku) + r"(?![A-Za-z0-9_.-])", question, re.I)
     )
-
-
-def _different_snapshot(question: str, snapshot: str) -> bool:
-    year, month, day = map(int, snapshot.split("-"))
-    for match in DATE_TOKEN.finditer(question):
-        if match["iso"]:
-            target = tuple(map(int, match["iso"].split("-")))
-        else:
-            target = (int(match["year"] or year), int(match["month"]), int(match["day"]))
-        if target != (year, month, day):
-            return True
-    return False
 
 
 def _overview(run: dict[str, Any]) -> dict[str, Any]:
@@ -151,32 +136,6 @@ def _call_llm_explanation(
         ensure_ascii=False,
         default=str,
     )
-    if is_valid_dify_key(settings.dify_fba_app_api_key):
-        try:
-            dify_cli = DifySyncClient(
-                base_url=settings.dify_base_url,
-                app_api_key=settings.dify_fba_app_api_key,
-                timeout_seconds=25.0,
-            )
-            site_val = str(run.get("site") or "US").strip().upper()
-            if site_val not in {"US", "DE", "JP"}:
-                site_val = "US"
-            dify_res = dify_cli.run_workflow(
-                inputs={
-                    "marketplace": site_val,
-                    "store_id": str(run.get("store") or "ST-AMZ-US-01"),
-                    "question": question,
-                    "precomputed_json": content,
-                },
-                user="fba-workbench",
-            )
-            outputs = (dify_res.get("data") or {}).get("outputs") or {}
-            txt = strip_think_tags(str(outputs.get("summary") or ""))
-            if txt:
-                return txt, "dify_workflow (deepseek-flash)"
-        except Exception:
-            pass
-
     text, mode_name, _ = chat_with_fallback(
         messages=[
             {"role": "system", "content": instructions},
@@ -216,14 +175,6 @@ def answer_fba_question(
     if not INVENTORY.search(clean_q) and not (context_sku and FOLLOW_UP.search(clean_q)):
         return _msg(SCOPE_MESSAGE, "范围提示", refused=True)
 
-    snap_date = str(run.get("snapshot_date") or "")
-    if snap_date and re.search(r"查看|查询|当时|快照|截至|as of|snapshot", clean_q, re.I):
-        if _different_snapshot(clean_q, snap_date):
-            return _msg(
-                "这段对话对应当前页面的分析快照。请先用「查看指定时点」切换到需要的快照，再提问。",
-                "快照提示",
-            )
-
     items: list[dict[str, Any]] = list(run.get("items") or [])
     explicit = [item["sku"] for item in items if _mention(clean_q, item["sku"])]
     if len(explicit) > 1:
@@ -231,6 +182,7 @@ def answer_fba_question(
             "这条问题包含多个 SKU。请每次输入一个 SKU，方便核对它的库存与缺货原因。",
             "请指定 SKU",
         )
+
     if not explicit:
         tokens = SKU_LABEL.findall(clean_q) + SKU_TOKEN.findall(clean_q)
         unknown = next((tok for tok in tokens if any(c.isalpha() for c in tok)), None)

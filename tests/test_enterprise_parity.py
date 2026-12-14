@@ -5,7 +5,7 @@ Verifies:
    store-level isolation (`allowed_stores`), and `/api/v1/workspace/auth-context`.
 2. FBA Stock Alert `/schedule/run-now` (`dry_run=True`).
 3. 2-agent portal routes (`/` & `/ppc` & `/fba-stock-alert` -> 200; removed routes -> 404),
-   `/api/v1/workspace/toolbox-summary`, Dify passthrough & `<think>` stripping.
+   Dify passthrough & `<think>` stripping.
 4. Frontend HTML inline JS syntax (`node --check`) & contract checks for PPC & FBA UIs.
 """
 
@@ -83,16 +83,22 @@ def test_filter_by_allowed_stores() -> None:
     assert [r["sku"] for r in scoped] == ["SKU-1"]
 
 
-def test_fba_schedule_run_now_dry_run(client: TestClient) -> None:
-    r = client.post("/api/v1/fba-stock-alert/forecast/schedule/run-now?dry_run=true")
-    assert r.status_code == 200
-    data = r.json()
-    assert data["agent"] == "fba_stock_alert"
-    assert data["dry_run"] is True
+def test_fba_schedule_run_now_removed(client: TestClient) -> None:
+    r_sch = client.post("/api/v1/fba-stock-alert/forecast/schedule/run-now?dry_run=true")
+    assert r_sch.status_code == 404
+    r_push = client.post("/api/v1/fba-stock-alert/forecast/feishu/push", json={})
+    assert r_push.status_code == 404
 
 
 def test_toolbox_summary_and_portal_routes(client: TestClient) -> None:
-    for removed in ("/toolbox", "/buyer-support", "/listing-optimizer", "/sku-profit-audit"):
+    for removed in (
+        "/toolbox",
+        "/buyer-support",
+        "/listing-optimizer",
+        "/sku-profit-audit",
+        "/fba-stock-alert/coverage",
+        "/api/v1/workspace/toolbox-summary",
+    ):
         assert client.get(removed).status_code == 404
 
     for route, heading in (
@@ -105,15 +111,6 @@ def test_toolbox_summary_and_portal_routes(client: TestClient) -> None:
         assert heading in r_page.text
         assert "更多智能助手" not in r_page.text
         assert "工具箱总览" not in r_page.text
-
-    r_sum = client.get("/api/v1/workspace/toolbox-summary")
-    assert r_sum.status_code == 200
-    data = r_sum.json()
-    assert data["toolbox_name"] == "跨境AI工具箱"
-    assert data["agent_count"] == 2
-    assert "dify_connected_count" in data
-    assert len(data["agents"]) == 2
-    assert {a["href"] for a in data["agents"]} == {"/ppc", "/fba-stock-alert"}
 
 
 def test_dify_passthrough_and_think_tag_stripping(client: TestClient) -> None:
@@ -146,11 +143,12 @@ def test_dify_passthrough_and_think_tag_stripping(client: TestClient) -> None:
         (
             "agents/fba_stock_alert/web/forecast.html",
             [
-                "rbac-pill",
-                "btn-fba-run-sch",
-                "飞书预警卡片预览",
+                "theme-toggle-btn",
+                "sku-pagination",
+                "btn-export-po",
+                "view-board",
+                "view-settings",
                 'href="/ppc"',
-                'href="/fba-stock-alert/coverage"',
             ],
         ),
     ],
@@ -164,6 +162,7 @@ def test_upgraded_html_contracts_and_js_syntax(
 
     for forbidden in (
         "更多智能助手",
+        "btn-push-feishu",
         "工具箱总览",
         "/buyer-support",
         "/listing-optimizer",

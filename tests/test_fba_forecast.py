@@ -47,8 +47,8 @@ def test_workbook_history_and_site_day_forecast(tmp_path, monkeypatch):
     monkeypatch.setattr(forecast_store, "DATABASE", tmp_path / "runs.db")
     client = TestClient(app)
     page = client.get("/fba-stock-alert")
-    assert 'href="/"' in page.text and 'href="/fba-stock-alert/coverage"' in page.text
-    assert "下载库存模板" in client.get("/fba-stock-alert/coverage").text
+    assert 'href="/"' in page.text and 'href="/ppc"' in page.text
+    assert client.get("/fba-stock-alert/coverage").status_code == 404
     previous = upload(client, daily_book(DAY - timedelta(days=1), 0)).json()
     sample = daily_book(DAY, 0)
     latest = upload(client, sample).json()
@@ -66,8 +66,9 @@ def test_workbook_history_and_site_day_forecast(tmp_path, monkeypatch):
     assert upload(client, sample, "store-b").json()["items"][0]["excluded_days"] == []
     other = TestClient(app)
     other.get("/fba-stock-alert")
-    assert other.get(API + "/runs").json() == []
-    assert other.get(API + f"/runs/{latest['id']}").status_code == 404
+    # 团队共享：不同浏览器客户端可看到同一运行历史
+    assert len(other.get(API + "/runs").json()) == 4
+    assert other.get(API + f"/runs/{latest['id']}").status_code == 200
     assert upload(client, b"broken").status_code == 422
     assert upload(client, sample, coverage=0).status_code == 422
     assert upload(client, daily_book(DAY, "2,50")).status_code == 422

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import io
 import re
 import shutil
 import subprocess
@@ -10,16 +11,12 @@ from decimal import Decimal
 from pathlib import Path
 
 import httpx
+import openpyxl
 import pytest
 from fastapi.testclient import TestClient
 
 from agents.fba_stock_alert import forecast_store
 from agents.fba_stock_alert.erp_sync import ErpSyncError, fetch_erp_fba_workbook
-from agents.fba_stock_alert.feishu_cards import (
-    build_forecast_card,
-    get_feishu_channel_status,
-    push_forecast_card,
-)
 from agents.fba_stock_alert.projection import analyze
 from agents.fba_stock_alert.qa_assistant import answer_fba_question
 from shared.api_entry import app
@@ -205,12 +202,13 @@ def test_template_roundtrip_as_of_actions_po_export_and_feishu(
     run = up.json()
     run_id = run["id"]
 
-    # 2. as-of 查询与 Cookie 隔离
-    asof = client.get(f"{API}/runs/as-of", params={"at": run["snapshot_date"]})
-    assert asof.status_code == 200 and asof.json()["id"] == run_id
+    # 2. 历史快照列表查询与团队共享
+    runs_list = client.get(f"{API}/runs")
+    assert runs_list.status_code == 200 and runs_list.json()[0]["id"] == run_id
     other = TestClient(app)
     other.get("/fba-stock-alert")
-    assert other.get(f"{API}/runs/as-of", params={"at": run["snapshot_date"]}).status_code == 404
+    assert len(other.get(f"{API}/runs").json()) == 1
+    assert other.get(f"{API}/runs/{run_id}").status_code == 200
 
     # 3. 采购认领与撤销 + PO CSV 防注入导出
     act = client.post(
@@ -229,12 +227,40 @@ def test_template_roundtrip_as_of_actions_po_export_and_feishu(
     assert act.status_code == 200
     act_id = act.json()["id"]
     assert client.get(f"{API}/actions").json()["items"][0]["status"] == "active"
+
+    po_active = client.get(f"{API}/export-po", params={"run_id": run_id})
+    assert po_active.status_code == 200
+    assert "spreadsheetml.sheet" in po_active.headers["content-type"]
+    assert ".xlsx" in po_active.headers["content-disposition"]
+    wb_active = openpyxl.load_workbook(io.BytesIO(po_active.content))
+    ws_active = wb_active["采购建议"]
+    assert ws_active.freeze_panes == "A2"
+    assert ws_active.auto_filter.ref
+    headers_active = [ws_active.cell(1, c).value for c in range(1, ws_active.max_column + 1)]
+    assert "确认状态" in headers_active
+    assert all(
+        (ws_active.column_dimensions[col].width or 0) >= 12
+        for col in ws_active.column_dimensions
+    )
+    sku_col = headers_active.index("SKU") + 1
+    confirm_col = headers_active.index("确认状态") + 1
+    active_status_map = {
+        ws_active.cell(r, sku_col).value: ws_active.cell(r, confirm_col).value
+        for r in range(2, ws_active.max_row + 1)
+    }
+    assert active_status_map["DEMO-POUCH"] == "已确认补货"
+
     rev = client.post(f"{API}/actions/{act_id}/revoke")
     assert rev.status_code == 200 and rev.json()["status"] == "revoked"
 
-    po_csv = client.get(f"{API}/export-po", params={"run_id": run_id})
-    assert po_csv.status_code == 200
-    assert "DEMO-POUCH" in po_csv.text
+    po_xlsx = client.get(f"{API}/export-po", params={"run_id": run_id})
+    assert po_xlsx.status_code == 200
+    ws_rev = openpyxl.load_workbook(io.BytesIO(po_xlsx.content))["采购建议"]
+    rev_status_map = {
+        ws_rev.cell(r, sku_col).value: ws_rev.cell(r, confirm_col).value
+        for r in range(2, ws_rev.max_row + 1)
+    }
+    assert rev_status_map["DEMO-POUCH"] == "未确认"
 
     # 4. 规则配置保存
     put_cfg = client.put(
@@ -243,10 +269,7 @@ def test_template_roundtrip_as_of_actions_po_export_and_feishu(
             "default_coverage_days": 21,
             "spike_ratio_pct": 160,
             "default_transport": "webhook",
-            "schedule_enabled": True,
-            "schedule_time": "08:30",
             "schedule_timezone": "Asia/Shanghai",
-            "schedule_live_push": False,
         },
     )
     assert put_cfg.status_code == 200 and put_cfg.json()["default_coverage_days"] == 21
@@ -267,31 +290,6 @@ def test_qa_assistant_guardrails_and_feishu_card_dry_run(monkeypatch: pytest.Mon
     assert r3["refused"] is False and "DEMO-POUCH" in r3["answer"]
     r4 = answer_fba_question(demo_run, "DEMO-POUCH 为什么断货？", use_llm=False)
     assert r4["refused"] is False and r4["sku"] == "DEMO-POUCH"
-
-    # 飞书 Card JSON 2.0 构造与 dry_run=True 零网络校验
-    card = build_forecast_card(demo_run, dry_run=True)
-    assert card["schema"] == "2.0"
-    assert "FBA" in card["header"]["title"]["content"]
-
-    def no_post(*args, **kwargs):
-        pytest.fail("dry_run=True 不得发起真实网络请求")
-
-    monkeypatch.setattr(httpx, "post", no_post)
-    push_res = push_forecast_card(
-        demo_run,
-        dry_run=True,
-        settings=WorkspaceSettings(
-            fba_feishu_webhook_url="https://open.feishu.cn/open-apis/bot/v2/hook/secret-123456"
-        ),
-    )
-    assert push_res["dry_run"] is True and push_res["sent"] is False
-    masked = get_feishu_channel_status(
-        WorkspaceSettings(
-            fba_feishu_webhook_url="https://open.feishu.cn/open-apis/bot/v2/hook/secret-123456"
-        )
-    )
-    assert masked["webhook_configured"] is True
-    assert "secret-123456" not in masked["webhook_masked"]
 
 
 def test_forecast_frontend_js_syntax_and_openapi_routes() -> None:
